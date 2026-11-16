@@ -16,8 +16,24 @@ def _orch(args):
     return Orchestrator(Path(args.repo))
 
 
+ACTING_AS: str | None = None          # set by the global --as option / $ORCH_AS
+
+
 def human_id(o) -> str:
+    """Identity of the human running this command (default: the Project Owner)."""
+    if ACTING_AS:
+        h = o.human_by(ACTING_AS)
+        if not h:
+            raise SystemExit(f"unknown human {ACTING_AS!r}: add them under [[humans]] in orchestration/policy.toml")
+        return f"human:{h['name']}"
     return f"human:{o.human['name']}"
+
+
+# CLI command -> permission action (see Orchestrator.ROLE_ACTIONS); commands not listed are read-only or owner setup.
+CMD_ACTION = {"pause": "pause", "resume": "resume", "stop": "stop", "retry": "retry", "unblock": "unblock",
+              "cancel": "cancel", "note": "note", "directive": "directive", "answer": "answer", "memory": "memory",
+              "override": "override", "staff": "org", "skill": "org", "release": "release", "changes": "changes",
+              "run": "task", "plan": "task", "scout": "task", "task": "task", "build": "org", "proposal": "task"}
 
 
 def cmd_init(args) -> int:
@@ -220,7 +236,12 @@ def cmd_changes(args) -> int:
 
 def decide(o, aid: str, approved: bool, note: str = "", by: str | None = None) -> list[str]:
     """Decide a pending approval and carry out its effect (org design, release). Shared by the CLI and MCP server."""
-    row = o.store.decide_approval(aid, approved, by or human_id(o), note or "")
+    who = by or human_id(o)
+    kind = (o.store.q("SELECT kind FROM approvals WHERE id=?", (aid,)) or [{"kind": ""}])[0]["kind"]
+    if not o.can(who, kind if kind in o.OWNER_ONLY else ("approve" if approved else "changes")) and \
+            not o.can(who, kind):
+        raise SystemExit(f"{who.removeprefix('human:')} is not allowed to decide {kind} approvals")
+    row = o.store.decide_approval(aid, approved, who, note or "")
     out = [f"{row['id']} {row['kind']} {row['subject']} -> {row['status']}"]
     if row["status"] != "approved":
         return out
@@ -311,6 +332,23 @@ def cmd_proposal(args) -> int:
     p = o.decide_proposal(args.id, args.action == "accept", "human:cli", args.note or "", args.department)
     print(f"{p['id']} -> {p['status']}" + (f" (task {p['task_created']})" if p.get("task_created") else ""))
     return 0
+
+
+def cmd_eval(args) -> int:
+    """Benchmark the AI organization on bundled reference projects with hidden tests (costs real tokens)."""
+    from .evals.harness import run_suite, suites
+    if args.list:
+        print("\n".join(suites())); return 0
+    results = Path(args.results).resolve()
+    rc = 0
+    for name in ([args.suite] if args.suite else suites()):
+        rec = run_suite(name, max_usd=args.max_usd, keep=args.keep, results_file=results)
+        print(f"{name}: hidden tests {rec['hidden_passed']}/{rec['hidden_total']} · ${rec['cost_usd']:.2f} · "
+              f"{rec['calls']} calls · {rec['duration_sec']:.0f}s · attempts {rec['attempts']} · "
+              f"rejections {rec['gate_rejections']}" + (f" · error {rec['error']}" if rec["error"] else ""))
+        rc |= 0 if rec["pass_rate"] == 1.0 else 1
+    print(f"results appended to {results}")
+    return rc
 
 
 def cmd_events(args) -> int:
@@ -601,6 +639,8 @@ def cmd_dashboard(args) -> int:
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="orch", description="AI SDLC orchestration engine")
     ap.add_argument("-C", "--repo", default=None, help="organization repo (default: $ORCH_REPO or cwd)")
+    ap.add_argument("--as", dest="acting_as", default=None,
+                    help="act as this human (name or GitHub handle from [[humans]]); default: the Project Owner")
     sub = ap.add_subparsers(dest="cmd", required=True)
 
     def init_args(p):
@@ -636,6 +676,10 @@ def main(argv=None) -> int:
     p = sub.add_parser("proposal", help="Vision Board proposals: list / accept / reject")
     p.add_argument("action", choices=["list", "accept", "reject"]); p.add_argument("id", nargs="?")
     p.add_argument("--status"); p.add_argument("--department"); p.add_argument("--note"); p.set_defaults(f=cmd_proposal)
+    p = sub.add_parser("eval", help="benchmark the organization on reference projects with hidden tests")
+    p.add_argument("--suite"); p.add_argument("--list", action="store_true"); p.add_argument("--keep", action="store_true")
+    p.add_argument("--max-usd", type=float, default=10.0)
+    p.add_argument("--results", default=str(PKG_ROOT / "evals" / "results.jsonl")); p.set_defaults(f=cmd_eval)
     p = sub.add_parser("events"); p.add_argument("--task"); p.add_argument("-n", type=int, default=60); p.set_defaults(f=cmd_events)
     p = sub.add_parser("dashboard"); p.add_argument("--port", type=int, default=8765); p.set_defaults(f=cmd_dashboard)
     p = sub.add_parser("pause", help="pause the organization (no new agent work starts)")
@@ -673,6 +717,16 @@ def main(argv=None) -> int:
     args = ap.parse_args(argv)
     if args.repo is None:
         args.repo = os.environ.get("ORCH_REPO") or "."
+    global ACTING_AS
+    ACTING_AS = args.acting_as or os.environ.get("ORCH_AS")
+    action = CMD_ACTION.get(args.cmd)
+    if action and ACTING_AS and args.cmd not in ("init", "build"):
+        o = _orch(args)
+        if not o.can(ACTING_AS, action):
+            h = o.human_by(ACTING_AS)
+            print(f"{ACTING_AS} is not allowed to `{args.cmd}`" + (f" (roles: {', '.join(h['roles'])})" if h else
+                                                                    " (unknown human)"))
+            return 3
     if getattr(args, "dest", None) and args.cmd in ("init", "build"):
         args.repo = args.dest
     return args.f(args)

@@ -266,3 +266,32 @@ def test_github_owner_commands(org):
     assert o.prs.apply_command(7, "/note use asyncpg") == 1
     assert any("use asyncpg" in n["text"] for n in o.store.notes_for(t.id))
     assert o.prs.apply_command(99, "/hold") == 0                         # unknown PR ignored
+
+
+def test_best_of_n_judge_can_pick_alternative(org):
+    o, mock = org
+    o.ex["best_of_n_risks"] = ["high"]
+    mock.on(lambda c: c.purpose == "work", lambda c: (write(c, BE, f"impl={c.agent_id}\n"), done(f"by {c.agent_id}"))[1])
+    mock.on(lambda c: c.purpose == "gate_compare", lambda c: {"decision": "REJECTED", "summary": "B is cleaner", "issues": []})
+    t = add(o, risk="high")
+    o.run()
+    works = [c for c in mock.calls if c.purpose == "work"]
+    assert len(works) == 2 and works[0].agent_id != works[1].agent_id
+    t = o.store.get_task(t.id)
+    assert t.status == "completed" and t.agent == works[1].agent_id
+    assert show(o, "integration", BE) == f"impl={works[1].agent_id}"
+    assert "-alt" not in o.git.run("branch", "--list")
+
+
+def test_humans_roles_and_permissions(org):
+    o, mock = org
+    o.humans.append({"name": "Priya", "handle": "@priya", "roles": ["reviewer", "approver:milestone"]})
+    o.humans.append({"name": "Sam", "handle": "@sam", "roles": ["observer"]})
+    assert o.can("You", "override") and o.can(None, "release")                 # owner: everything
+    assert o.can("priya", "approve") and o.can("@priya", "milestone") and not o.can("Priya", "override")
+    assert not o.can("Priya", "release") and not o.can("sam", "approve") and not o.can("nobody", "approve")
+    t = add(o)
+    t.result["pr_number"] = 9; o.store.save_task(t)
+    o.prs.comment = lambda *a: None
+    assert o.prs.apply_command(9, "/hold", o.human_by("priya")) == 1
+    assert any(e["actor"] == "human:Priya" for e in o.store.q("SELECT actor FROM events WHERE type='github_command'"))

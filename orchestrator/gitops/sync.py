@@ -177,17 +177,22 @@ class GitHubSync:
         comments = self.api("GET", f"issues/comments?since={since}&per_page=100") or []
         owner = self.owner_login()
         for c in comments if isinstance(comments, list) else []:
-            if (c.get("user") or {}).get("login", "").lower() != owner or not owner:
-                continue
+            login = (c.get("user") or {}).get("login", "").lower()
+            human = self.o.human_by(login) if login else None
             body = (c.get("body") or "").strip()
-            if not body.startswith(COMMANDS) or self.o.store.kv_get(f"ghc:{c['id']}"):
+            if not human or not body.startswith(COMMANDS) or self.o.store.kv_get(f"ghc:{c['id']}"):
                 continue
             self.o.store.kv_set(f"ghc:{c['id']}", "1")
             num = int(c["issue_url"].rsplit("/", 1)[-1])
-            applied += self.apply_command(num, body)
+            action = body.split()[0].lstrip("/")
+            if not self.o.can(login, action):
+                self.comment(num, None, f"@{login} is not allowed to `/{action}` (roles: {', '.join(human['roles'])}).")
+                continue
+            applied += self.apply_command(num, body, human)
         issues = self.api("GET", f"issues?labels=orch&state=open&since={since}&per_page=50") or []
         for i in issues if isinstance(issues, list) else []:
-            if "pull_request" in i or (i.get("user") or {}).get("login", "").lower() != owner:
+            author = (i.get("user") or {}).get("login", "").lower()
+            if "pull_request" in i or not (author == owner or self.o.can(author, "task")):
                 continue
             labels = [l["name"] for l in i.get("labels", [])]
             if any(l in labels for l in ("defect", "request", "question")) or self.o.store.kv_get(f"intake:{i['number']}"):
@@ -212,10 +217,10 @@ class GitHubSync:
                 return t
         return None
 
-    def apply_command(self, num: int, body: str) -> int:
+    def apply_command(self, num: int, body: str, human: dict | None = None) -> int:
         cmd, _, arg = body.partition(" ")
         arg = arg.strip()
-        who = f"human:{self.o.human['name']}"
+        who = f"human:{(human or self.o.humans[0])['name']}"
         hc = self.o.control
         # questions are tracked as approvals; an /answer on their issue answers them
         if cmd == "/answer":
@@ -251,8 +256,42 @@ class GitHubSync:
         else:
             return 0
         self.o.store.event("github_command", t.id, who, command=cmd, arg=arg[:200])
-        self.comment(num, None, f"Command `{cmd}` from @{self.owner_login()} applied.")
+        self.comment(num, None, f"Command `{cmd}` from {who.removeprefix('human:')} applied.")
         return 1
+
+    def ci_status(self, sha: str, timeout_sec: float, poll_sec: float = 20) -> tuple[str, str]:
+        """Wait for GitHub check runs on `sha`. Returns (PASS|FAIL|SKIPPED, details). SKIPPED = no checks reported."""
+        if not self.active():
+            return "SKIPPED", "no GitHub remote"
+        deadline, seen = time.time() + timeout_sec, False
+        while True:
+            res = self.api("GET", f"commits/{sha}/check-runs?per_page=100") or {}
+            runs = res.get("check_runs", []) if isinstance(res, dict) else []
+            seen = seen or bool(runs)
+            pending = [r for r in runs if r.get("status") != "completed"]
+            if runs and not pending:
+                bad = [r for r in runs if r.get("conclusion") not in ("success", "neutral", "skipped")]
+                if not bad:
+                    return "PASS", ", ".join(f"{r['name']}: {r['conclusion']}" for r in runs)
+                return "FAIL", self._failure_details(bad)
+            if time.time() > deadline:
+                return ("FAIL", "CI still running at timeout: " + ", ".join(r["name"] for r in pending)) if seen \
+                    else ("SKIPPED", "no CI checks reported for this commit")
+            time.sleep(poll_sec)
+
+    def _failure_details(self, bad: list[dict]) -> str:
+        out = []
+        for r in bad[:4]:
+            out.append(f"{r['name']}: {r.get('conclusion')} — {(r.get('output') or {}).get('summary') or ''}"[:400])
+            run_id = None
+            m = (r.get("details_url") or "").split("/runs/")
+            if len(m) > 1:
+                run_id = m[1].split("/")[0]
+            if run_id:
+                p = self.gh("run", "view", run_id, "--log-failed", "-R", self.repo())
+                if p.returncode == 0:
+                    out.append(p.stdout[-2500:])
+        return "\n".join(out)
 
     def held(self, task_id: str) -> bool:
         return self.o.store.kv_get(f"hold:{task_id}") == "1"

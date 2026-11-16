@@ -55,6 +55,8 @@ class GatePipeline:
         level = self.o.human["review_level"]
         if level in RISKS and RISKS.index(risk) >= RISKS.index(level) and "human" not in gates:
             gates.append("human")
+        if self.o.policy.get("github", {}).get("ci_gate", True) and self.o.prs.active() and "ci" not in gates:
+            gates.insert(1 if gates and gates[0] == "dept_tests" else 0, "ci")
         mode = self.o.human.get("merge_approval", "supervisor")
         if mode == "human" and "human" not in gates:
             gates.append("human")
@@ -179,6 +181,16 @@ class GatePipeline:
 
     def gate_security(self, task, wt, attempt):
         return self._agent_gate("security", task, wt, attempt, prompts.SECURITY_TAIL, schemas.REVIEW_GATE, "gate_security")
+
+    def gate_ci(self, task, wt, attempt):
+        """GitHub Actions on the pushed task branch (independent of the orchestrator). Failures go back to the owner."""
+        sha = self.o.git.sha("HEAD", cwd=wt)
+        self.o.push_branch(task.branch)
+        timeout = float(self.o.policy.get("github", {}).get("ci_timeout_min", 20)) * 60
+        decision, details = self.o.prs.ci_status(sha, timeout)
+        issues = [] if decision != "FAIL" else [{"severity": "P1", "title": "CI checks failed on the task branch",
+                                                  "detail": details[-3000:]}]
+        return GateOutcome("ci", decision, "github-actions", details[-3000:], issues)
 
     def gate_human(self, task, wt, attempt):
         subject = f"{task.id}#{attempt}"

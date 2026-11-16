@@ -16,7 +16,7 @@ build-backend = "setuptools.build_meta"
 include = ["orchestrator*"]
 
 [tool.setuptools.package-data]
-orchestrator = ["config/*.toml", "config/skills/**/*", "scaffold/templates/**/*", "dashboard/*.html"]
+orchestrator = ["config/*.toml", "config/skills/**/*", "scaffold/templates/**/*", "dashboard/*.html", "evals/suites/**/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

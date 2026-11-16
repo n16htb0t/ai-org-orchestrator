@@ -2,6 +2,7 @@
 
 [project]
 source_root = "project-source"
+default_code_owner = "backend"   # owns source paths no department claims (layouts differ per project)
 main_branch = "main"
 integration_branch = "integration"
 
@@ -15,6 +16,14 @@ milestone_signoff = true          # each finished milestone waits for your sign-
 merge_approval = "supervisor"     # who approves merging a task branch: auto | supervisor | human
                                   # (you can always /hold or /changes from GitHub or the dashboard)
 
+# More humans (company use). Roles: owner (implicit for [human]) | maintainer | reviewer | observer,
+# plus fine-grained "approver:<kind>" (e.g. "approver:milestone"). Only the owner can override, release, change the
+# org design, raise budgets or change the vision.
+# [[humans]]
+# name = "Priya"
+# handle = "@priya-gh"
+# roles = ["reviewer", "approver:milestone"]
+
 # Per-project org design (departments + agents). Automated by default; you can intervene.
 [org]
 design_after_discovery = true     # Org Designer tailors departments/specialists to this project
@@ -25,6 +34,8 @@ max_hires_per_department = 3      # leads may hire new specialists on the fly
 sync = true                       # PRs per task, issues for defects/requests/questions, releases, owner commands
 push = true
 poll_sec = 30
+ci_gate = true                    # wait for GitHub Actions on each task branch; failures go back to the owner
+ci_timeout_min = 20               # no checks reported by then = SKIPPED (repo without CI)
 
 [notify]
 url = ""                          # ntfy topic URL or Discord/Slack/generic webhook (or env ORCH_NOTIFY_URL)
@@ -52,6 +63,7 @@ max_proposals = 8
 max_parallel = 4              # concurrent agent runs
 max_parallel_per_department = 2   # plus: tasks whose predicted `paths` overlap never run together
 wait_for_human = true         # keep running while items wait on a human (answers/approvals resume work at once)
+best_of_n_risks = []          # e.g. ["critical"]: two independent attempts, a reviewer judge keeps the better one
 quota_pause_min = 30          # when the model provider reports a usage limit without a reset time
 max_attempts = 3              # owner attempts per task before escalation
 agent_timeout_sec = 2400      # wall clock per agent run

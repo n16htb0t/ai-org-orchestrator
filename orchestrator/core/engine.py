@@ -58,7 +58,8 @@ class Orchestrator:
         if names != known:
             self.store.kv_set("agent_names", json.dumps({**known, **names}))
         self.git = Git(self.repo, proj["main_branch"], proj["integration_branch"])
-        self.perm = PermissionManager(self.registry)
+        self.perm = PermissionManager(self.registry, proj["source_root"], proj.get("default_code_owner", "backend")
+                                      if proj.get("default_code_owner", "backend") in self.registry.departments else None)
         self.router = ModelRouter(self.policy)
         self.ctx = ContextBuilder(self.store, self.policy)
         self.gates = GatePipeline(self)
@@ -76,6 +77,10 @@ class Orchestrator:
                       "review_level": h.get("review_level", "critical"),
                       "milestone_signoff": bool(h.get("milestone_signoff", True)),
                       "merge_approval": h.get("merge_approval", "supervisor")}
+        # Company use: more humans with roles. The [human] owner is always first and has every permission.
+        self.humans = [{"name": self.human["name"], "handle": self.human["handle"], "roles": ["owner"]}] + [
+            {"name": x["name"], "handle": x.get("handle", ""), "roles": list(x.get("roles", ["reviewer"]))}
+            for x in self.policy.get("humans", []) if x.get("name") and x.get("name") != self.human["name"]]
         self.log = lambda msg: print(f"[orch {time.strftime('%H:%M:%S')}] {msg}", flush=True)
         self.notifier = Notifier(self.policy, self.store)
         self.control = HumanControl(self)
@@ -90,6 +95,35 @@ class Orchestrator:
         sb = self.policy.get("sandbox", {})
         self.sandbox_rw: list[str] | None = (list(sb.get("rw", [])) if sb.get("enabled", True) and shutil.which("bwrap")
                                              else None)
+
+    # ------------------------------------------------------------------ humans & roles
+    ROLE_ACTIONS = {
+        "owner": {"*"},
+        "maintainer": {"approve", "changes", "hold", "unhold", "note", "answer", "stop", "retry", "unblock",
+                       "pause", "resume", "directive", "memory", "task"},
+        "reviewer": {"approve", "changes", "hold", "unhold", "note", "answer"},
+        "observer": set(),
+    }
+    OWNER_ONLY = {"override", "release", "org", "budget", "vision", "cancel"}
+
+    def human_by(self, name_or_handle: str | None) -> dict | None:
+        key = (name_or_handle or "").lstrip("@").lower().removeprefix("human:")
+        for h in self.humans:
+            if key and key in (h["name"].lower(), h["handle"].lstrip("@").lower()):
+                return h
+        return None
+
+    def can(self, who: str | None, action: str) -> bool:
+        """Role check for human actions. Only the owner may override, release, change the org, raise budgets."""
+        h = self.human_by(who) if who else self.humans[0]
+        if not h:
+            return False
+        acts = set().union(*(self.ROLE_ACTIONS.get(r.split(":")[0], set()) for r in h["roles"]))
+        if "*" in acts:
+            return True
+        if action in self.OWNER_ONLY:
+            return False
+        return action in acts or any(r == f"approver:{action}" for r in h["roles"])
 
     # ------------------------------------------------------------------ helpers
     def preauthorized(self, task: Task) -> bool:
@@ -412,6 +446,54 @@ class Orchestrator:
             parts.append(mem)
         return ("\n\n" + "\n\n".join(parts)) if parts else ""
 
+    # ------------------------------------------------------------- best-of-N
+    def _best_of_n_applies(self, task: Task, attempt: int) -> bool:
+        risks = self.ex.get("best_of_n_risks", [])
+        return attempt == 1 and task.kind == "work" and task.risk in risks and not task.result.get("best_of_n_done")
+
+    def best_of_n(self, task: Task, wt: Path, d: Department, agent: Agent, prompt: str, out: dict, changed: list[str]):
+        """Run a second, independent attempt (different specialist, same prompt) on its own branch; an independent
+        judge from the reviewer department picks the better diff. The loser is discarded. Costs one extra work
+        call + one judge call, so it is enabled only for the risk levels in policy `best_of_n_risks`."""
+        task.result["best_of_n_done"] = True
+        alt_branch = f"{task.branch}-alt"
+        alt_id = f"{task.id}-alt"
+        try:
+            alt_wt = self.git.worktree(alt_id, alt_branch)
+            self.git.run("reset", "-q", "--hard", self.git.int_ref, "--", cwd=alt_wt)
+            others = [a for a in d.specialists if a.id != agent.id] or [d.lead]
+            alt_agent = self.registry.pick_agent(d.id, None, f"{task.title} {task.description}") \
+                if self.registry.pick_agent(d.id, None, task.title).id != agent.id else others[0]
+            res = self.call_agent(task, alt_agent, d, "work", prompt, schemas.WORK, alt_wt)
+            alt_changed = self.git.changed_paths(alt_wt)
+            bad = self.perm.violations(d.id, alt_changed)
+            if not res.ok or bad or res.output.get("status") != "done" or not alt_changed:
+                self.store.event("best_of_n", task.id, "orchestrator", winner="A", reason="alternative invalid")
+                return out, agent, changed
+            self.git.commit_all(alt_wt, f"{task.id} (alternative): {task.title}", alt_agent.display)
+            diff_a = self.git.run("diff", f"{self.git.int_ref}...HEAD", cwd=wt, check=False)[:12000]
+            diff_b = self.git.run("diff", f"{self.git.int_ref}...HEAD", cwd=alt_wt, check=False)[:12000]
+            judge_dept = self.registry.gate_department("review")
+            jprompt = (f"Two independent implementations of task {task.id}: {task.title}\nAcceptance:\n" +
+                       "\n".join(f"- {a}" for a in task.acceptance) +
+                       f"\n\n## A ({agent.display})\nSummary: {out.get('summary', '')[:800]}\n```diff\n{diff_a}\n```\n"
+                       f"## B ({alt_agent.display})\nSummary: {res.output.get('summary', '')[:800]}\n```diff\n{diff_b}\n```\n"
+                       "Pick the one that satisfies the acceptance criteria more correctly with less, cleaner code and "
+                       "better tests. Return decision APPROVED to pick A or REJECTED to pick B; explain in summary.")
+            j = self.call_agent(task, judge_dept.lead, judge_dept, "gate_compare", jprompt, schemas.REVIEW_GATE, wt,
+                                tools=["Read", "Glob", "Grep"])
+            pick_b = j.ok and j.output.get("decision") == "REJECTED"
+            self.store.event("best_of_n", task.id, judge_dept.lead.id, winner="B" if pick_b else "A",
+                             reason=(j.output.get("summary", "") if j.ok else "judge failed; kept A")[:400])
+            if pick_b:
+                self.git.run("reset", "-q", "--hard", self.git.sha("HEAD", cwd=alt_wt), cwd=wt)
+                task.agent = alt_agent.id
+                return res.output, alt_agent, alt_changed
+            return out, agent, changed
+        finally:
+            self.git.remove_worktree(alt_id)
+            self.git.run("branch", "-D", alt_branch, check=False)
+
     def resolve_conflicts(self, task: Task, wt: Path, agent: Agent, d: Department) -> bool:
         """Merge integration into the task branch. On conflicts the owning agent resolves them in place
         (keeping its work) instead of redoing the task. Returns False only if resolution failed."""
@@ -527,6 +609,8 @@ class Orchestrator:
         if not has_work:
             self._reject(task, "no deliverable", "No file changes were produced. Deliver the actual artifacts.")
             return
+        if self._best_of_n_applies(task, attempt):
+            out, agent, changed = self.best_of_n(task, wt, d, agent, prompt, out, changed)
         task.result.update({"summary": out.get("summary", "")[:1500], "files": changed[:200],
                             "tests_run": out.get("tests_run", []), "test_results": str(out.get("test_results", ""))[:1500],
                             "work_sha": self.git.sha("HEAD", cwd=wt)})

@@ -93,3 +93,11 @@ def test_ci_ownership_script(tmp_path):
     g("add", "-A"); g("commit", "-qm", "bad")
     r = run()
     assert r.returncode == 1 and "bad.ts" in r.stdout
+
+
+def test_default_code_owner_for_unclaimed_source_paths():
+    pm = PermissionManager(REG, "project-source", "backend")
+    assert pm.can_write("backend", "project-source/wordfreq/core.py")
+    assert not pm.can_write("frontend", "project-source/wordfreq/core.py")
+    assert not pm.can_write("backend", "project-source/frontend/src/App.tsx")       # claimed by frontend
+    assert not pm.can_write("backend", "orchestration/policy.toml")

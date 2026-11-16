@@ -27,6 +27,10 @@ SCHEMA = {"type": "object", "properties": {
         "write": {"type": "array", "items": {"type": "string"}},
         "tier": {"type": "string", "enum": ["cheap", "standard", "strong"]},
         "reason": {"type": "string"}}, "required": ["id", "name", "lead_title", "specialists", "write", "reason"]}},
+    "rescope": {"type": "array", "description": "fit departments' write globs to this project's folder layout",
+                "items": {"type": "object", "properties": {"department": {"type": "string"},
+                                                           "write": {"type": "array", "items": {"type": "string"}}},
+                          "required": ["department", "write"]}},
     "skills": {"type": "array", "items": {"type": "object", "properties": {
         "department": {"type": "string"}, "name": {"type": "string"}, "why": {"type": "string"}},
         "required": ["department", "name", "why"]}}},
@@ -40,6 +44,8 @@ Rules: fewer agents = fewer tokens and faster delivery. Disable departments the 
 (never: project-management, product, qa, reviewer, security). Add specialists only for recurring, project-specific
 expertise (e.g. a Telegram/Telethon collector specialist); add a department only for a large area no department
 owns, with write globs under {src}/ that don't overlap existing owners. Ids are kebab-case and unique.
+If the project's code layout (from PROJECT_ARCHITECTURE.md) differs from the departments' write globs, `rescope`
+them so every source folder has exactly one owning department (globs under {src}/; keep departments/<id>/** entries).
 Suggest skills (reusable instruction packs) the human could install. Do not modify files. Return the structured result."""
 
 
@@ -104,6 +110,8 @@ class OrgDesigner:
             parts.append("Add specialists: " + "; ".join(f"{x['title']} → {x['department']}" for x in p["add_specialists"]))
         if p.get("add_departments"):
             parts.append("Add departments: " + "; ".join(f"{x['name']} ({x['reason']})" for x in p["add_departments"]))
+        if p.get("rescope"):
+            parts.append("Re-scope: " + "; ".join(f"{x['department']} → {', '.join(x['write'][:3])}" for x in p["rescope"]))
         if p.get("skills"):
             parts.append("Suggested skills: " + "; ".join(f"{x['name']} for {x['department']}" for x in p["skills"]))
         return " | ".join(x for x in parts if x)[:3000]
@@ -117,6 +125,11 @@ class OrgDesigner:
         for x in p.get("disable", []):
             if x["department"] in by and x["department"] not in protected:
                 by[x["department"]]["enabled"] = False
+        for x in p.get("rescope", []):
+            d = by.get(x["department"])
+            if d and x.get("write"):
+                keep = [g for g in d.get("write", []) if g.startswith("departments/")]
+                d["write"] = [g for g in x["write"] if not g.startswith((".github", "orchestration", "vision-board", "tasks/"))] + keep
         ids = {a["id"] for d in depts for a in [d["lead"], *d.get("specialists", [])]}
         slug = lambda s: re.sub(r"[^a-z0-9-]+", "-", s.lower()).strip("-")[:40]  # noqa: E731
         for x in p.get("add_specialists", []):

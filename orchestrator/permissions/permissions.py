@@ -40,15 +40,22 @@ def matches(path: str, globs: list[str]) -> bool:
 
 
 class PermissionManager:
-    def __init__(self, registry: Registry):
+    def __init__(self, registry: Registry, src: str = "project-source", default_owner: str | None = None):
         self.registry = registry
+        self.src = src.rstrip("/")
+        self.default_owner = default_owner
 
     def can_write(self, department: str, path: str) -> bool:
         path = path.removeprefix("./")
         if matches(path, PROTECTED):
             return False
         d = self.registry.dept(department)
-        return matches(path, d.write) and not matches(path, d.exclude)
+        if matches(path, d.write) and not matches(path, d.exclude):
+            return True
+        # project layouts differ: source paths no department claims belong to the default code owner
+        return (department == self.default_owner and path.startswith(self.src + "/")
+                and not any(matches(path, x.write) and not matches(path, x.exclude)
+                            for x in self.registry.departments.values()))
 
     def violations(self, department: str, paths: list[str]) -> list[str]:
         return [p for p in paths if not self.can_write(department, p)]

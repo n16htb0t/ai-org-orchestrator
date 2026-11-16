@@ -33,7 +33,7 @@ class ModelRouter:
         self.failover: list[str] = [p for p in r.get("failover", []) if self.usable(p)]
         self.department_provider: dict = {k: v for k, v in r.get("department_provider", {}).items() if self.usable(v)}
         self.kind_tier = {"gate_review_high": "strong", "gate_qa_review": "standard", "gate_supervisor": "cheap",
-                          "resolve_conflict": "standard", **r.get("kind_tier", {})}
+                          "resolve_conflict": "standard", "gate_compare": "strong", **r.get("kind_tier", {})}
         self.escalate_at = int(r.get("escalate_complexity", 4))
         self.task_budget = policy["budgets"]["task_usd"]
 
