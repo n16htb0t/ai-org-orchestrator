@@ -947,7 +947,8 @@ class Orchestrator:
                 paused, why = self.control.paused()
                 busy = set(running.values())
                 running_tasks = [x for x in (self.store.get_task(i) for i in busy) if x]
-                ready = [] if paused else [t for t in self.ready() if t.id not in busy and (not milestone or t.milestone == milestone)]
+                in_scope = [t for t in self.ready() if not milestone or t.milestone in (milestone, None)]  # unscheduled work too
+                ready = [] if paused else [t for t in in_scope if t.id not in busy]
                 for t in list(ready):
                     if len(running) >= parallel or (max_tasks is not None and started >= max_tasks):
                         break
@@ -958,7 +959,7 @@ class Orchestrator:
                     running_tasks.append(t)
                     started += 1
                 if not running:
-                    more = bool(self.ready()) and (max_tasks is None or started < max_tasks)
+                    more = bool(in_scope) and (max_tasks is None or started < max_tasks)
                     if paused and (more or self.waiting_on_human()) and wait_human:
                         time.sleep(5)                 # paused (by human or provider limit): wait, then resume
                         continue

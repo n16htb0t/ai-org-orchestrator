@@ -345,3 +345,16 @@ def test_not_needed_claim_verified_by_reviewer(org):
     o.ex["max_attempts"] = 1
     o.run()
     assert o.store.get_task(t2.id).status == "failed"
+
+
+def test_milestone_run_includes_unscheduled_tasks_and_never_spins(org):
+    o, mock = org
+    work_ok(mock, path=None)
+    a = add(o, title="M1 work", milestone="M1")
+    b = add(o, title="Unscheduled follow-up", milestone=None)
+    c = add(o, title="M2 work", milestone="M2")
+    t0 = time.time()
+    o.run(milestone="M1")
+    assert time.time() - t0 < 30
+    st = {x.id: o.store.get_task(x.id).status for x in (a, b, c)}
+    assert st[a.id] == "completed" and st[b.id] == "completed" and st[c.id] == "assigned" or st[c.id] == "backlog"
