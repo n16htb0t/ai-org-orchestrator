@@ -1,0 +1,325 @@
+import json
+
+import pytest
+
+from orchestrator.core.errors import GateBypassError, SelfApprovalError
+from orchestrator.core.models import AgentResult
+
+from conftest import done, show, write
+
+BE = "project-source/backend/app/service.py"
+
+
+def is_work(dept=None):
+    return lambda c: c.purpose == "work" and (dept is None or c.department == dept)
+
+
+def add(o, **kw):
+    base = dict(title="Build service", department="backend", milestone="M1", risk="medium", complexity=2,
+                acceptance=["service exists"])
+    base.update(kw)
+    return o.create_task(**base)
+
+
+def test_end_to_end_gated_integration(org):
+    o, mock = org
+    mock.on(is_work("backend"), lambda c: (write(c, BE), done("built service", [BE]))[1])
+    t = add(o)
+    o.run()
+    t = o.store.get_task(t.id)
+    assert t.status == "completed"
+    assert show(o, "integration", BE) == "x = 1"
+    gates = [(g["gate"], g["decision"]) for g in o.store.gate_records(t.id)]
+    assert gates == [("dept_tests", "SKIPPED"), ("qa", "PASS"), ("review", "APPROVED"), ("security", "APPROVED")] or \
+        gates[:3] == [("dept_tests", "SKIPPED"), ("qa", "PASS"), ("review", "APPROVED")]
+    assert show(o, "main", BE) == ""                   # main untouched without human release
+    idx = json.loads(show(o, "integration", "tasks/INDEX.json"))
+    assert any(r["id"] == t.id and r["status"] == "completed" for r in idx)
+    m = o.summary()
+    assert m["project"]["progress_pct"] == 100 and m["cost"]["calls"] >= 3
+
+
+def test_write_outside_workspace_is_reverted_and_returned_to_owner(org):
+    o, mock = org
+    calls = {"n": 0}
+
+    def work(c):
+        calls["n"] += 1
+        write(c, BE)
+        if calls["n"] == 1:
+            write(c, "project-source/frontend/src/hack.ts", "evil")
+            write(c, "orchestration/policy.toml", "evil")
+        return done()
+    mock.on(is_work("backend"), work)
+    t = add(o)
+    o.run()
+    t = o.store.get_task(t.id)
+    assert t.status == "completed" and t.attempts == 2
+    assert any("outside your department" in f for f in t.feedback)
+    assert show(o, "integration", "project-source/frontend/src/hack.ts") == ""
+    assert "evil" not in show(o, "integration", "orchestration/policy.toml")
+    assert o.store.q("SELECT 1 FROM events WHERE type='permission_violation'")
+
+
+def test_qa_cannot_modify_implementation(org):
+    o, mock = org
+    mock.on(is_work("backend"), lambda c: (write(c, BE, "real = True\n"), done())[1])
+
+    def qa(c):
+        write(c, BE, "qa_silently_fixed = True\n")
+        write(c, "quality/test-reports/r.md", "report")
+        return {"decision": "PASS", "summary": "ok", "issues": []}
+    mock.on(lambda c: c.purpose == "gate_qa", qa)
+    t = add(o)
+    o.run()
+    assert o.store.get_task(t.id).status == "completed"
+    assert show(o, "integration", BE) == "real = True"
+    assert show(o, "integration", "quality/test-reports/r.md") == "report"
+
+
+def test_review_rejection_returns_to_owner_with_feedback(org):
+    o, mock = org
+    mock.on(is_work("backend"), lambda c: (write(c, BE, f"v = {len(c.prompt)}\n"), done())[1])
+    state = {"n": 0}
+
+    def review(c):
+        state["n"] += 1
+        if state["n"] == 1:
+            return {"decision": "REJECTED", "summary": "missing error handling", "issues": [
+                {"severity": "P1", "title": "No error handling", "detail": "add it"}]}
+        return {"decision": "APPROVED", "summary": "good", "issues": []}
+    mock.on(lambda c: c.purpose == "gate_review", review)
+    t = add(o, risk="low")
+    o.run()
+    t = o.store.get_task(t.id)
+    assert t.status == "completed" and t.attempts == 2
+    second = [c for c in mock.calls if c.purpose == "work"][1]
+    assert "missing error handling" in second.prompt and second.department == "backend"
+
+
+def test_qa_fail_records_defects_then_verifies_fix(org):
+    o, mock = org
+    mock.on(is_work("backend"), lambda c: (write(c, BE, f"v={len(c.prompt)}\n"), done())[1])
+    n = {"i": 0}
+
+    def qa(c):
+        n["i"] += 1
+        if n["i"] == 1:
+            return {"decision": "FAIL", "summary": "broken", "issues": [
+                {"severity": "P1", "title": "Crash on empty input", "detail": "trace", "steps": "call()", "expected": "ok",
+                 "actual": "crash"}]}
+        return {"decision": "PASS", "summary": "ok", "issues": []}
+    mock.on(lambda c: c.purpose == "gate_qa", qa)
+    t = add(o)
+    o.run()
+    d = o.store.q("SELECT * FROM defects")
+    assert len(d) == 1 and d[0]["department"] == "backend" and d[0]["status"] == "fixed"
+    assert o.store.get_task(t.id).status == "completed"
+
+
+def test_integration_refuses_ungated_and_tampered_work(org):
+    o, mock = org
+    t = add(o)
+    t.branch = f"dept/backend/{t.id}"
+    wt = o.git.worktree(t.id, t.branch)
+    (wt / BE).parent.mkdir(parents=True, exist_ok=True)
+    (wt / BE).write_text("x\n")
+    t.result["work_sha"] = o.git.commit_all(wt, "w", "dev")
+    with pytest.raises(GateBypassError):
+        o.integrate(t, wt, 1, "medium")
+    for g in ("dept_tests", "qa", "review"):
+        o.store.record_gate(t.id, 1, g, "x", "PASS", None)
+    (wt / BE).write_text("changed after approval\n")
+    o.git.commit_all(wt, "sneaky", "dev")
+    with pytest.raises(GateBypassError, match="after gating"):
+        o.integrate(t, wt, 1, "medium")
+    assert show(o, "integration", BE) == ""
+
+
+def test_self_approval_blocked(org):
+    o, _ = org
+    t = add(o, department="qa", title="QA strategy")
+    qa = o.registry.dept("qa")
+    with pytest.raises(SelfApprovalError):
+        o.call_agent(t, qa.lead, qa, "gate_qa", "p", {}, o.repo)
+    # gate on a QA-owned task is routed to an independent department
+    assert o.gates._gate_dept("qa", t).id == "merger-integration"
+
+
+def test_dependencies_and_parallelism(org):
+    o, mock = org
+    order = []
+
+    def work(c):
+        order.append(c.task_id)
+        write(c, f"project-source/backend/app/{c.task_id}.py")
+        return done()
+    mock.on(is_work("backend"), work)
+    a = add(o, title="A")
+    b = add(o, title="B")
+    c = add(o, title="C", depends_on=[a.id, b.id])
+    o.run()
+    assert all(o.store.get_task(x.id).status == "completed" for x in (a, b, c))
+    assert order.index(c.id) > order.index(a.id) and order.index(c.id) > order.index(b.id)
+    # C's branch was cut after A and B integrated, so it sees their files
+    assert show(o, "integration", f"project-source/backend/app/{a.id}.py") == "x = 1"
+
+
+def test_lead_decomposition_and_consolidation(org):
+    o, mock = org
+    mock.on(lambda c: c.purpose == "decompose", lambda c: {"summary": "split", "subtasks": [
+        {"ref": "s1", "title": "User model", "description": "d", "agent": "database-engineer", "acceptance": ["a"]},
+        {"ref": "s2", "title": "Auth service", "description": "d", "agent": "authn-engineer", "acceptance": ["a"],
+         "depends_on": ["s1"]}]})
+    mock.on(is_work("backend"), lambda c: (write(c, f"project-source/backend/app/{c.task_id}.py"), done())[1])
+    parent = add(o, title="Authentication system", complexity=4)
+    o.run()
+    p = o.store.get_task(parent.id)
+    kids = [o.store.get_task(k) for k in p.result["children"]]
+    assert p.status == "completed" and len(kids) == 2
+    assert kids[1].depends_on == [kids[0].id] and kids[1].agent == "authn-engineer"
+    assert all(k.depth == p.depth + 1 for k in kids)
+
+
+def test_blocked_request_creates_dependency_in_other_department(org):
+    o, mock = org
+    n = {"i": 0}
+
+    def be(c):
+        n["i"] += 1
+        if n["i"] == 1:
+            return {"status": "blocked", "summary": "need contract", "files_changed": [], "blockers": ["no API contract"],
+                    "requests": [{"to_department": "api", "title": "Define posts API contract", "description": "openapi",
+                                  "blocking": True}]}
+        write(c, BE)
+        return done()
+    mock.on(is_work("backend"), be)
+    mock.on(is_work("api"), lambda c: (write(c, "shared/contracts/openapi.yaml", "openapi: 3.1.0\n"), done())[1])
+    t = add(o)
+    o.run()
+    t = o.store.get_task(t.id)
+    api = [x for x in o.store.tasks(department="api")]
+    assert len(api) == 1 and api[0].status == "completed" and api[0].id in t.depends_on
+    assert t.status == "completed"
+
+
+def test_transient_retry_and_failure_escalation(org):
+    o, mock = org
+    n = {"i": 0}
+
+    def flaky(c):
+        n["i"] += 1
+        if n["i"] == 1:
+            return AgentResult(False, {}, model=c.model, error="overloaded", error_class="transient")
+        write(c, BE)
+        return done()
+    mock.on(is_work("backend"), flaky)
+    t = add(o)
+    o.run()
+    assert o.store.get_task(t.id).status == "completed"
+    assert o.store.q("SELECT COUNT(*) n FROM usage WHERE purpose='work'")[0]["n"] == 2
+
+    mock.on(is_work("frontend"), lambda c: AgentResult(False, {}, model=c.model, error="bad", error_class="fatal"))
+    f = add(o, department="frontend", title="UI")
+    o.run()
+    f = o.store.get_task(f.id)
+    assert f.status == "failed" and f.attempts == 3                   # never silently completed
+    assert o.store.q("SELECT 1 FROM messages WHERE kind='escalation' AND task_id=?", (f.id,))
+
+
+def test_no_deliverable_is_not_completion(org):
+    o, mock = org
+    mock.on(is_work("backend"), lambda c: done("claimed done"))
+    t = add(o)
+    o.run()
+    assert o.store.get_task(t.id).status == "failed"
+
+
+def test_human_gate_for_critical_and_resume(org):
+    o, mock = org
+    mock.on(is_work("product"), lambda c: (write(c, "PROJECT_VISION.md", "# Vision\n"), done())[1])
+    t = add(o, department="product", title="Update vision", risk="low")
+    o.run()
+    t = o.store.get_task(t.id)
+    assert t.status == "blocked"
+    ap = o.store.q("SELECT * FROM approvals WHERE kind='gate' AND status='pending'")
+    assert len(ap) == 1
+    assert show(o, "integration", "PROJECT_VISION.md") == ""
+    o.store.decide_approval(ap[0]["id"], True, "human:test")
+    o.run()
+    assert o.store.get_task(t.id).status == "completed"
+    assert show(o, "integration", "PROJECT_VISION.md") == "# Vision"
+
+
+def test_budget_exhaustion_blocks_and_approval_resumes(org):
+    o, mock = org
+    o.registry.dept("backend").budget_usd = 0.005
+    o.ex["max_parallel"] = 1
+    mock.on(is_work("backend"), lambda c: (write(c, f"project-source/backend/app/{c.task_id}.py"), done())[1])
+    add(o, title="one", risk="low")
+    add(o, title="two", risk="low")
+    o.run()
+    st = sorted(t.status for t in o.store.tasks(department="backend"))
+    assert "blocked" in st
+    ap = o.store.q("SELECT * FROM approvals WHERE kind='budget' AND status='pending'")
+    assert ap and ap[0]["subject"] == "backend"
+    o.registry.dept("backend").budget_usd = 1.0
+    o.store.decide_approval(ap[0]["id"], True, "human:test")
+    o.run()
+    assert all(t.status == "completed" for t in o.store.tasks(department="backend"))
+
+
+def test_recovery_after_restart(org):
+    o, mock = org
+    t = add(o)
+    o.store.set_status(t, "in_progress")
+    from orchestrator.core.engine import Orchestrator
+    o2 = Orchestrator(o.repo, provider=mock, policy=o.policy)
+    o2.log = lambda m: None
+    mock.on(is_work("backend"), lambda c: (write(c, BE), done())[1])
+    o2.run()
+    assert o2.store.get_task(t.id).status == "completed"
+    assert o2.store.q("SELECT 1 FROM events WHERE type='status' AND data LIKE '%recovered%'")
+
+
+def test_duplicate_detection(org):
+    o, _ = org
+    assert add(o, title="Build service") is not None
+    assert add(o, title="build   SERVICE!") is None
+
+
+def test_context_is_bounded_and_task_specific(org):
+    o, _ = org
+    (o.repo / "PROJECT_REQUIREMENTS.md").write_text("REQ-001 service health endpoint\n" + "filler\n" * 5000)
+    t = add(o, title="Service health endpoint", description="expose health", feedback=["fix X"])
+    ctx = o.ctx.build(t, o.repo, ["project-source/backend/**"])
+    assert len(ctx) <= o.policy["context"]["max_context_chars"] + 80
+    assert "PROJECT_REQUIREMENTS.md" in ctx and "fix X" in ctx and "project-source/backend/**" in ctx
+
+
+def test_discovery_then_plan(org):
+    o, mock = org
+
+    def disc(c):
+        for f in ("VISION", "REQUIREMENTS", "SCOPE", "ROADMAP", "ARCHITECTURE", "STATUS", "RISKS", "SUCCESS_CRITERIA"):
+            write(c, f"PROJECT_{f}.md", f"# {f}\nM1 M2\n")
+        r = done("spec written; milestones M1, M2")
+        r["proposals"] = [{"title": "Open question: auto-track?", "problem": "?", "recommendation": "require approval"}]
+        return r
+    mock.on(lambda c: c.purpose == "work" and c.department == "product", disc)
+    with pytest.raises(RuntimeError):
+        o.plan(["M1"])
+    o.set_preauth({"discovery"})
+    t = o.discover()
+    o.run()
+    assert o.store.get_task(t.id).status == "completed"
+    assert o.store.approved("vision", "PROJECT_VISION.md")
+    assert "auto-track" in show(o, "integration", "vision-board/OPEN-QUESTIONS.md")
+    mock.on(lambda c: c.purpose == "plan", lambda c: {"summary": "plan", "milestones": [{"id": "M1", "title": "F", "tasks": [
+        {"ref": "a", "title": "API contract", "description": "d", "department": "api", "acceptance": ["x"], "risk": "medium", "complexity": 2},
+        {"ref": "b", "title": "Service", "description": "d", "department": "backend", "acceptance": ["x"], "risk": "medium",
+         "complexity": 2, "depends_on": ["a"]},
+        {"ref": "c", "title": "Bogus", "description": "d", "department": "nope", "acceptance": ["x"], "risk": "low", "complexity": 1}]}]})
+    created = o.plan(["M1"])
+    assert [t.department for t in created] == ["api", "backend"]
+    assert created[1].depends_on == [created[0].id]

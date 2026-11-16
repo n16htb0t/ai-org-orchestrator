@@ -1,0 +1,92 @@
+import subprocess
+import tomllib
+from pathlib import Path
+
+from orchestrator.core.engine import PKG
+from orchestrator.permissions.permissions import PermissionManager, glob_to_regex
+from orchestrator.registry.registry import Registry
+from orchestrator.routing.router import ModelRouter
+
+from conftest import make_policy
+
+REG = Registry.load(src="project-source")
+PM = PermissionManager(REG)
+
+
+def test_registry_complete():
+    assert len(REG.departments) == 18
+    for d in ("product", "research", "architecture", "ux-design", "backend", "frontend", "api", "ai-engineering",
+              "data-engineering", "merger-integration", "qa", "reviewer", "security", "devops", "sre",
+              "documentation", "maintenance", "project-management"):
+        assert d in REG.departments
+    assert len(REG.dept("qa").specialists) == 30
+    assert REG.gate_department("qa").id == "qa"
+    assert REG.gate_department("review").id == "reviewer"
+
+
+def test_pick_agent():
+    assert REG.pick_agent("backend", "authn-engineer").id == "authn-engineer"
+    assert REG.pick_agent("backend", "cpo").department == "backend"          # foreign hint ignored
+    assert REG.pick_agent("backend", None, "database migration engineer task").id == "db-migration-engineer"
+
+
+def test_glob():
+    assert glob_to_regex("a/**").match("a/b/c.py")
+    assert glob_to_regex("a/**/x.py").match("a/x.py")
+    assert not glob_to_regex("a/*").match("a/b/c")
+
+
+def test_department_isolation():
+    assert PM.can_write("backend", "project-source/backend/app/main.py")
+    assert not PM.can_write("backend", "project-source/backend/alembic/versions/1.py")
+    assert PM.can_write("data-engineering", "project-source/backend/alembic/versions/1.py")
+    assert not PM.can_write("backend", "project-source/frontend/src/App.tsx")
+    assert not PM.can_write("frontend", "project-source/backend/app/main.py")
+    assert not PM.can_write("qa", "project-source/backend/app/main.py")
+    assert PM.can_write("qa", "quality/test-reports/T-1.md")
+    assert not PM.can_write("reviewer", "project-source/backend/app/main.py")
+    for dept in REG.departments:
+        assert not PM.can_write(dept, "orchestration/policy.toml")
+        assert not PM.can_write(dept, "vision-board/DECISIONS.md")
+        assert not PM.can_write(dept, ".github/workflows/orch-policy.yml")
+    assert PM.violations("backend", ["project-source/backend/a.py", "README.md"]) == ["README.md"]
+
+
+def test_codeowners_lists_every_department():
+    text = PM.codeowners("@me")
+    for d in REG.departments.values():
+        assert d.name in text
+
+
+def test_routing():
+    r = ModelRouter(make_policy())
+    assert r.route("cheap", "work", 1).model == "mock-cheap"
+    assert r.route("standard", "work", 5).tier == "strong"          # complexity escalation
+    assert r.route("cheap", "work", 1, "gate_review").tier == "strong"  # kind override
+    assert r.route("standard", "work", 2).fallback == "mock-cheap"
+    assert r.downgrade(r.route("strong", "work", 1)).tier == "standard"
+    assert r.assess_complexity("Fix typo in readme", "", []) == 1
+    assert r.assess_complexity("Design auth architecture", "x" * 1300, ["a"] * 6) >= 4
+
+
+def test_ci_ownership_script(tmp_path):
+    """The CI check enforces ownership independently of the orchestrator."""
+    from orchestrator.scaffold.scaffold import scaffold
+    plan = tmp_path / "PLAN.md"; plan.write_text("# P\n")
+    repo = tmp_path / "r"
+    scaffold(repo, plan, "P")
+    g = lambda *a: subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", *a], cwd=repo, check=True, capture_output=True)
+    g("init", "-q", "-b", "integration"); g("add", "-A"); g("commit", "-qm", "init")
+    g("update-ref", "refs/remotes/origin/integration", "HEAD")
+    g("checkout", "-qb", "dept/backend/T-1")
+    (repo / "project-source/backend").mkdir(parents=True, exist_ok=True)
+    (repo / "project-source/backend/ok.py").write_text("x=1\n")
+    g("add", "-A"); g("commit", "-qm", "ok")
+    env = {"GITHUB_HEAD_REF": "dept/backend/T-1", "GITHUB_BASE_REF": "integration", "PATH": "/usr/bin:/bin"}
+    run = lambda: subprocess.run(["python3", ".github/scripts/ownership_check.py"], cwd=repo, env=env, capture_output=True, text=True)
+    assert run().returncode == 0
+    (repo / "project-source/frontend").mkdir(parents=True, exist_ok=True)
+    (repo / "project-source/frontend/bad.ts").write_text("x\n")
+    g("add", "-A"); g("commit", "-qm", "bad")
+    r = run()
+    assert r.returncode == 1 and "bad.ts" in r.stdout

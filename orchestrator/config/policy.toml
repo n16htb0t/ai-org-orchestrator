@@ -1,0 +1,95 @@
+# Orchestration policy. Copied into each org repo at orchestration/policy.toml; edit there per project.
+
+[project]
+source_root = "project-source"
+main_branch = "main"
+integration_branch = "integration"
+
+[execution]
+max_parallel = 3              # concurrent agent runs
+max_attempts = 3              # owner attempts per task before escalation
+agent_timeout_sec = 2400      # wall clock per agent run
+max_delegation_depth = 2      # PM -> lead -> specialist
+max_subtasks_per_decomposition = 8
+max_tasks_per_milestone = 60
+decompose_complexity_threshold = 4   # tasks at/above go to the lead for decomposition
+transient_retries = 2         # provider/API errors, exponential backoff
+backoff_base_sec = 5
+
+[routing]
+provider = "claude-cli"       # claude-cli | anthropic-api | mock
+escalate_complexity = 4       # complexity >= this bumps tier one level
+
+[routing.tiers.claude-cli]
+cheap = "haiku"
+standard = "sonnet"
+strong = "opus"
+
+[routing.tiers.anthropic-api]
+cheap = "claude-haiku-5-5"
+standard = "claude-sonnet-5-5"
+strong = "claude-opus-5-5"
+
+[routing.tiers.mock]
+cheap = "mock-cheap"
+standard = "mock-standard"
+strong = "mock-strong"
+
+# Task-kind overrides (applied before complexity escalation)
+[routing.kind_tier]
+plan = "strong"
+discovery = "strong"
+decompose = "standard"
+gate_review = "strong"
+gate_security = "strong"
+gate_qa = "standard"
+
+[budgets]
+total_usd = 400               # organization ceiling; crossing it pauses work and requests human approval
+task_usd = { cheap = 1.0, standard = 4.0, strong = 8.0 }
+
+[context]
+max_context_chars = 9000      # injected context per agent call; agents Read more on demand
+max_summary_chars = 1500      # handoff summary size
+max_doc_excerpt_chars = 700
+
+# Gate pipelines per risk level. dept_tests = deterministic command; others are agent gates.
+[gates]
+low = ["dept_tests", "review"]
+medium = ["dept_tests", "qa", "review"]
+high = ["dept_tests", "qa", "review", "security"]
+critical = ["dept_tests", "qa", "review", "security", "human"]
+
+# Paths that force a risk floor when touched (regex on changed file paths or task text).
+[[risk_rules]]
+pattern = "(auth|password|secret|token|crypto|session|jwt|bcrypt|permission)"
+min_risk = "high"
+[[risk_rules]]
+pattern = "(PROJECT_VISION\\.md|\\.github/|infrastructure/|deploy)"
+min_risk = "critical"
+
+# Deterministic department test commands, run in the task worktree. Skipped (recorded) when `when` path is absent.
+[[dept_tests]]
+department = "backend"
+when = "{src}/backend/pyproject.toml"
+command = "cd {src}/backend && uv run --python 3.12 pytest -q -x"
+[[dept_tests]]
+department = "ai-engineering"
+when = "{src}/backend/pyproject.toml"
+command = "cd {src}/backend && uv run --python 3.12 pytest -q -x"
+[[dept_tests]]
+department = "data-engineering"
+when = "{src}/backend/pyproject.toml"
+command = "cd {src}/backend && uv run --python 3.12 pytest -q -x"
+[[dept_tests]]
+department = "frontend"
+when = "{src}/frontend/package.json"
+command = "cd {src}/frontend && (test -d node_modules || npm install --no-audit --no-fund) && npm run --if-present build && npm run --if-present test -- --run"
+
+# Integration test command run on the candidate integration merge.
+[integration]
+command = "cd {src}/backend 2>/dev/null && test -f pyproject.toml && uv run --python 3.12 pytest -q || true"
+
+[agent_bash_allow]
+# Bash command prefixes agents may run (Claude Code permission rules). Everything else is denied.
+commands = ["uv", "python", "python3", "pytest", "npm", "npx", "node", "ls", "mkdir", "cat", "head", "tail", "wc", "find", "grep", "git status", "git diff", "git log", "git show", "pip", "ruff", "alembic", "tsc", "vitest", "touch", "cp", "mv", "sed", "echo", "test", "cd"]

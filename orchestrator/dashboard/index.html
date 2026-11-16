@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AI Org Control</title>
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--ink:#1b1f24;--mute:#5b6570;--line:#e2e6ea;--acc:#2f6fdf;--ok:#1f8a4c;--warn:#b7791f;--bad:#c53030}
+@media (prefers-color-scheme:dark){:root{--bg:#0f1216;--card:#171b21;--ink:#e6e9ee;--mute:#97a1ad;--line:#262c34;--acc:#6ea0ff;--ok:#4cc38a;--warn:#e0a84a;--bad:#ff6b6b}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 system-ui,-apple-system,Segoe UI,sans-serif}
+header{display:flex;flex-wrap:wrap;gap:12px;align-items:center;padding:14px 16px;border-bottom:1px solid var(--line);background:var(--card);position:sticky;top:0}
+h1{font-size:16px;margin:0}nav{display:flex;flex-wrap:wrap;gap:4px}nav button{border:1px solid var(--line);background:none;color:var(--ink);padding:5px 10px;border-radius:6px;cursor:pointer}
+nav button.on{background:var(--acc);border-color:var(--acc);color:#fff}main{padding:16px;max-width:1300px;margin:auto}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin-bottom:14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:12px}.k{color:var(--mute);font-size:12px}.v{font-size:22px;font-weight:600}
+table{width:100%;border-collapse:collapse;background:var(--card);border:1px solid var(--line);border-radius:8px;overflow:hidden;margin-bottom:14px}
+th,td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--line);vertical-align:top;font-size:13px}th{color:var(--mute);font-weight:500}
+.wrap{overflow-x:auto}.pill{display:inline-block;padding:1px 7px;border-radius:10px;font-size:12px;border:1px solid var(--line)}
+.completed,.PASS,.APPROVED,.green,.merged{color:var(--ok)}.blocked,.amber,.PENDING,.APPROVED_WITH_CHANGES{color:var(--warn)}.failed,.FAIL,.REJECTED,.red,.ERROR,.conflict{color:var(--bad)}
+.bar{height:8px;background:var(--line);border-radius:4px;overflow:hidden}.bar i{display:block;height:100%;background:var(--acc)}
+h2{font-size:14px;margin:18px 0 8px}.mute{color:var(--mute)}code{font-size:12px}
+</style></head><body>
+<header><h1 id="title">AI Organization</h1><span id="health" class="pill"></span><nav id="nav"></nav><span class="mute" id="ts"></span></header>
+<main id="main"></main>
+<script>
+const tabs=["Overview","Departments","SDLC","Tasks","QA","Agents","Integration","Cost","Vision Board"];let tab="Overview",S=null,T=[];
+try{tab=localStorage.getItem("tab")||tab}catch(e){}
+const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const card=(k,v)=>`<div class="card"><div class="k">${esc(k)}</div><div class="v">${esc(v)}</div></div>`;
+const tbl=(cols,rows)=>`<div class="wrap"><table><tr>${cols.map(c=>`<th>${esc(c[0])}</th>`).join("")}</tr>${rows.map(r=>`<tr>${cols.map(c=>`<td>${c[1](r)}</td>`).join("")}</tr>`).join("")||`<tr><td colspan=${cols.length} class=mute>none</td></tr>`}</table></div>`;
+const bar=p=>`<div class="bar"><i style="width:${p}%"></i></div>`;const st=s=>`<span class="${esc(s)}">${esc(s)}</span>`;
+function nav(){document.getElementById("nav").innerHTML=tabs.map(t=>`<button class="${t==tab?"on":""}" onclick="go('${t}')">${t}</button>`).join("")}
+function go(t){tab=t;try{localStorage.setItem("tab",t)}catch(e){}nav();render()}
+function render(){if(!S)return;const p=S.project,m=document.getElementById("main");let h="";
+document.getElementById("title").textContent=p.name+" — AI Organization";const he=document.getElementById("health");he.textContent="health: "+p.health;he.className="pill "+p.health;
+if(tab=="Overview"){h+=`<div class=grid>${card("Progress",p.progress_pct+"%")}${card("Stage",p.current_stage)}${card("Active milestone",p.active_milestone||"-")}${card("Tasks",p.tasks_total)}${card("Spend","$"+S.cost.total_usd.toFixed(2))}${card("Open defects",S.qa.open_defects)}</div>`;
+h+="<h2>Milestones</h2>"+tbl([["Milestone",r=>esc(r[0])],["Done",r=>r[1].completed+"/"+r[1].total],["",r=>bar(Math.round(100*r[1].completed/r[1].total))]],Object.entries(p.milestones).sort());
+h+="<h2>Blockers</h2>"+tbl([["Task",r=>esc(r.id)],["Dept",r=>esc(r.department)],["Status",r=>st(r.status)],["Title",r=>esc(r.title)]],p.blockers);
+h+="<h2>Pending human approvals</h2>"+tbl([["ID",r=>`<code>${esc(r.id)}</code>`],["Kind",r=>esc(r.kind)],["Subject",r=>esc(r.subject)],["Detail",r=>esc(r.detail)]],S.vision_board.pending_approvals)+`<p class=mute>Approve with <code>orch approve &lt;ID&gt;</code></p>`}
+if(tab=="Departments")h+=tbl([["Department",r=>esc(r.name)],["Lead",r=>esc(r.lead)],["Specialists",r=>r.specialists],["Active",r=>r.active_agents],["Done",r=>r.completed],["Pending",r=>r.pending],["Blocked",r=>r.blocked],["Rework",r=>Math.round(r.rework_rate*100)+"%"],["Spend / budget",r=>"$"+r.spend_usd.toFixed(2)+" / $"+r.budget_usd]],S.departments);
+if(tab=="SDLC")h+=tbl([["Stage",r=>esc(r[0])],["Done",r=>r[1].completed+"/"+r[1].total],["",r=>bar(r[1].pct)]],Object.entries(S.sdlc));
+if(tab=="Tasks")h+=tbl([["ID",r=>`<code>${esc(r.id)}</code>`],["Dept",r=>esc(r.department)],["Agent",r=>esc(r.agent)],["Status",r=>st(r.status)],["MS",r=>esc(r.milestone)],["Risk",r=>esc(r.risk)],["Try",r=>r.attempts],["Deps",r=>esc((r.depends_on||[]).join(", "))],["Title",r=>esc(r.title)+(r.parent_id?` <span class=mute>↳ ${esc(r.parent_id)}</span>`:"")]],T);
+if(tab=="QA"){const q=S.qa;h+=`<div class=grid>${card("QA gate runs",q.gate_runs)}${card("Passed",q.passed)}${card("Failed",q.failed)}${card("Pass rate",q.pass_rate==null?"-":Math.round(q.pass_rate*100)+"%")}${card("Open defects",q.open_defects)}${card("Fixed + verified",q.defects_fixed)}${card("Release ready",q.release_ready?"yes":"no")}</div>`;
+h+="<h2>Open defects by severity</h2>"+tbl([["Severity",r=>esc(r[0])],["Count",r=>r[1]]],Object.entries(q.defects_by_severity).sort());
+h+="<h2>Gate decisions</h2>"+tbl([["Gate",r=>esc(r[0])],["Decisions",r=>Object.entries(r[1]).map(([k,v])=>st(k)+" "+v).join(" · ")]],Object.entries(q.gates))}
+if(tab=="Agents")h+=tbl([["Agent",r=>esc(r.title)],["Dept",r=>esc(r.department)],["Status",r=>st(r.status)],["Task",r=>esc(r.current_task||"")],["Model",r=>esc(r.models.join(", "))],["Calls",r=>r.calls],["Success",r=>Math.round(r.success_rate*100)+"%"],["Tokens",r=>r.tokens.toLocaleString()],["Cost",r=>"$"+r.cost_usd.toFixed(3)]],S.agents);
+if(tab=="Integration"){const i=S.integration;h+=`<div class=grid>${Object.entries(i.results).map(([k,v])=>card(k,v)).join("")||card("Integrations",0)}${card("Awaiting gates",i.awaiting_gates.length)}</div>`+"<h2>Open branches</h2>"+tbl([["Branch",r=>`<code>${esc(r)}</code>`]],i.open_branches)}
+if(tab=="Cost"){const c=S.cost;h+=`<div class=grid>${card("Total","$"+c.total_usd.toFixed(2))}${card("Budget","$"+c.budget_usd)}${card("Per completed task",c.per_completed_task==null?"-":"$"+c.per_completed_task.toFixed(3))}${card("Rework","$"+c.rework_usd.toFixed(2))}${card("Calls",c.calls)}${card("Input tok",c.tokens.input.toLocaleString())}${card("Output tok",c.tokens.output.toLocaleString())}${card("Cache read tok",c.tokens.cache_read.toLocaleString())}</div>`;
+h+="<h2>By department</h2>"+tbl([["Dept",r=>esc(r[0])],["USD",r=>"$"+r[1].toFixed(3)]],Object.entries(c.by_department).sort((a,b)=>b[1]-a[1]));h+="<h2>By model</h2>"+tbl([["Model",r=>esc(r[0])],["USD",r=>"$"+r[1].toFixed(3)]],Object.entries(c.by_model))}
+if(tab=="Vision Board"){const v=S.vision_board;h+=`<div class=grid>${Object.entries(v.proposals).map(([k,n])=>card("Proposals "+k,n)).join("")||card("Proposals",0)}</div><p class=mute>Full text lives in the repo: vision-board/PROPOSALS.md, OPEN-QUESTIONS.md, DECISIONS.md.</p>`}
+m.innerHTML=h;document.getElementById("ts").textContent="updated "+new Date().toLocaleTimeString()}
+async function load(){try{S=await (await fetch("/api/summary")).json();T=await (await fetch("/api/tasks")).json();render()}catch(e){document.getElementById("ts").textContent="offline"}}
+nav();load();setInterval(load,5000);
+</script></body></html>

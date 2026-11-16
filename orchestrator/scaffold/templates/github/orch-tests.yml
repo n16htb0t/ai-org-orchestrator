@@ -1,0 +1,23 @@
+name: orch-tests
+on:
+  pull_request:
+  push:
+    branches: ["integration", "main"]
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - name: backend tests
+        run: |
+          if [ -f project-source/backend/pyproject.toml ]; then cd project-source/backend && uv run --python 3.12 pytest -q; else echo "no backend yet"; fi
+  frontend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: "22" }
+      - name: frontend build + tests
+        run: |
+          if [ -f project-source/frontend/package.json ]; then cd project-source/frontend && npm ci || npm install; npm run --if-present build; npm run --if-present test -- --run; else echo "no frontend yet"; fi
