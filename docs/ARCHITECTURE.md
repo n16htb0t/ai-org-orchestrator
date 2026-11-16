@@ -9,7 +9,7 @@ ownership boundaries and quality gates, with a human Project Owner above everyon
 ```
   Human (Project Owner)
    |  CLI `orch ...`      dashboard (HTTP, 127.0.0.1)      GitHub comments /approve /hold ...
-   |  (MCP server: planned)        |                                |
+   |  (MCP server: orch mcp)        |                                |
    v                               v                                v
  +-----------------------------------------------------------------------------------+
  | Orchestrator (core/engine.py)                                                     |
@@ -128,7 +128,7 @@ The orchestrator acts on the agents' behalf through an authenticated `gh` and si
 PR per task (`dept/<dept>/<task>` -> `integration`), gate decisions as PR comments, issues for defects /
 cross-department requests / agent questions, owner comment commands (polled every `[github] poll_sec`), and
 intake of issues you open with label `orch` (+ `dept:<id>`). `GitHubSync.release` (tag + GitHub Release) exists
-but is not yet called by the release flow (planned). Everything is a no-op without a GitHub remote or with
+and is called when a release approval is granted. Everything is a no-op without a GitHub remote or with
 `[github] sync = false`.
 
 ## Where to extend

@@ -53,7 +53,7 @@ Selected today by `[routing] provider`, with model names per tier in `[routing.t
 3. Register it in `get_provider()` and add `[routing.tiers.<name>]` to `policy.toml`.
 4. Test with the gate/engine tests in `tests/` using your provider in place of `mock`.
 
-## Multi-provider configuration (in progress)
+## Multi-provider configuration
 
 Another change is adding named providers, failover and per-department routing. The intended shape is below;
 **see `orchestrator/config/policy.toml` for the authoritative keys** once it lands.

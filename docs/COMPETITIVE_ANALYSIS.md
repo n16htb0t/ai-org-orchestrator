@@ -43,9 +43,9 @@ SWE-agent, Codex, Devin) — one agent loop, sandboxes, benchmarks.
 
 | # | Gap | Who has it | Our state | Proposed fix |
 |---|---|---|---|---|
-| 1 | CI + PR feedback loop | Agent Orchestrator | local gates only; CI results ignored; no PRs | PR per task; poll check runs; failed CI and PR comments go back to the owning agent as feedback (in progress) |
-| 2 | Agents ask the human; "Needs you" lane; notifications | Agent Orchestrator, OpenHands (Slack) | approvals only; agents can't ask | `questions` in agent output, blocking/FYI; push via ntfy/Discord/Telegram/Slack webhook (in progress) |
-| 3 | Human controls: pause, stop running agent, message an agent | Agent Orchestrator, Orca | none | pause/resume, stop (kill), retry/cancel, PR comment commands (in progress) |
+| 1 | CI + PR feedback loop | Agent Orchestrator | local gates only; CI results ignored; no PRs | PR per task; poll check runs; failed CI and PR comments go back to the owning agent as feedback (done) |
+| 2 | Agents ask the human; "Needs you" lane; notifications | Agent Orchestrator, OpenHands (Slack) | approvals only; agents can't ask | `questions` in agent output, blocking/FYI; push via ntfy/Discord/Telegram/Slack webhook (done) |
+| 3 | Human controls: pause, stop running agent, message an agent | Agent Orchestrator, Orca | none | pause/resume, stop (kill), retry/cancel, PR comment commands (done) |
 | 4 | Many providers / agent CLIs + failover | AO (35+ agents), OpenHands (any LLM), Ruflo (5 + failover) | claude-cli only (anthropic-api text-only) | adapters: Codex CLI, Gemini CLI, OpenCode, Aider; OpenAI-compatible tool loop (OpenAI/Ollama/OpenRouter/Groq); per-department provider routing + failover |
 | 5 | Cross-task memory / learning | Ruflo (vector memory, learned patterns) | per-task context only | department LESSONS.md distilled from rejections and review findings, injected into prompts; embeddings later |
 | 6 | Issue-tracker intake/output | SWE-agent (GitHub issues), OpenHands (Linear/Slack) | PLAN.md + CLI only | GitHub Issues sync: labelled issues → tasks; defects/questions → issues |

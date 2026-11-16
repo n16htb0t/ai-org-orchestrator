@@ -58,10 +58,10 @@ The dashboard Human Review page and GitHub comments (`/approve`, `/changes <text
 
 | Action | Effect | How today |
 |---|---|---|
-| Note on a task | added to the task prompt as highest-priority instructions | GitHub `/note <text>` on its PR; `/changes <text>` also restarts it. CLI/dashboard **(in progress)** |
-| Directive (org-wide) | added to every agent's system prompt | `HumanControl.directive`; CLI/dashboard **(in progress)** |
-| Answer a question | agents put decisions that are yours in `questions`; blocking ones wait | GitHub `/answer <text>` on the question issue; Inbox shows them. CLI **(in progress)** |
-| Team fact | stored in team memory, retrieved for relevant tasks | dashboard/CLI **(in progress)** |
+| Note on a task | added to the task prompt as highest-priority instructions | GitHub `/note <text>`; `orch note T "text" [--restart]`; MCP `orch_note`; dashboard task drawer |
+| Directive (org-wide) | added to every agent's system prompt | `orch directive add|list|remove`; MCP `orch_directive_add`; dashboard |
+| Answer a question | agents put decisions that are yours in `questions`; blocking ones wait | GitHub `/answer <text>`; `orch questions` / `orch answer APR "text"`; MCP `orch_answer`; dashboard Inbox |
+| Team fact | stored in team memory, retrieved for relevant tasks | `orch memory add "text" [--department D]`; MCP `orch_memory_add`; dashboard |
 
 Agents state the default they assumed for non-blocking questions and keep working.
 
@@ -70,7 +70,7 @@ Agents state the default they assumed for non-blocking questions and keep workin
 - Stop one task: GitHub `/stop` (kills the running agent; the task is blocked). `/retry` resets attempts.
 - Locally: `orch task retry|unblock|cancel T-xxxx`, `orch task show T-xxxx`.
 - Pause the whole org: the watchdog pauses automatically on a spend spike (`max_spend_per_15min_usd`) and the
-  provider usage-limit pause resumes on its own. Manual `orch pause` / `orch resume` **(in progress)**.
+  provider usage-limit pause resumes on its own. Manual: `orch pause` / `orch resume` (also MCP and dashboard).
 - `/hold` keeps a passed task from merging until `/unhold`.
 
 ### Approvals that matter
@@ -88,7 +88,7 @@ orch release [--milestone M1]     # automated gate: no open P0/P1, no unfinished
 orch approve APR-xxxx             # promotes integration -> main and pushes
 ```
 
-GitHub tag + Release notes on approval: **(planned)** (`GitHubSync.release` exists, not wired yet).
+GitHub tag + Release notes are created when you approve the release (`orch approve <APR>`).
 
 ### Common recipes
 

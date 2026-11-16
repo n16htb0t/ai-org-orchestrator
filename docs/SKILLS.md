@@ -57,7 +57,7 @@ global = ["ponytail"]
 
 ## Adding a skill
 
-- **CLI (in progress):** `orch skill add PATH --department D` copies a SKILL.md or a skill folder (for example
+- **CLI:** `orch skill add PATH --department D` copies a SKILL.md or a skill folder (for example
   `~/.claude/skills/<name>`) into `orchestration/skills/` and assigns it. Check `orch --help`.
 - **Manual:** drop the folder into `orchestration/skills/`, add its name to `skills = [...]`, commit.
 - The Org Designer may suggest skills after discovery; installing them stays your decision.

@@ -49,6 +49,8 @@ class Skills:
         out = {}
         if self.dir.exists():
             for p in sorted(list(self.dir.glob("*/SKILL.md")) + list(self.dir.glob("*.md"))):
+                if p.name.upper() in ("THIRD_PARTY_NOTICES.MD", "README.MD", "LICENSE.MD"):
+                    continue
                 s = parse(p, self.repo)
                 if s:
                     out[s.name] = s
