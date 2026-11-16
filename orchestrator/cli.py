@@ -118,8 +118,18 @@ def cmd_build(args) -> int:
     milestones = [m.strip() for m in (args.milestones or "").split(",") if m.strip()]
     if not milestones:
         milestones = _roadmap_milestones(dest)
+    prev = None
     for m in milestones:
         o = Orchestrator(dest)
+        if prev:
+            state = o.milestone_review(prev)
+            if state != "approved":
+                aid = o.store.q("SELECT id FROM approvals WHERE kind='milestone' AND subject=? AND status='pending'", (prev,))
+                print(f"Milestone {prev} is waiting for {o.human['name']} ({o.human['title']}). "
+                      f"Review it, then: orch approve {aid[0]['id'] if aid else '<id>'}   or   "
+                      f"orch changes {aid[0]['id'] if aid else '<id>'} --note '...'")
+                return 1
+        prev = m
         print(f"=== milestone {m} ===")
         o.plan([m])
         s = o.run(milestone=m, max_tasks=args.max_tasks)
@@ -161,13 +171,37 @@ def cmd_status(args) -> int:
     _print_status(s)
     if args.tasks:
         for t in o.store.tasks():
-            print(f"{t.id} {t.status:<11} {t.milestone or '-':<4} {t.department:<18} {t.agent or '-':<22} a{t.attempts} {t.title[:70]}")
+            print(f"{t.id} {t.status:<11} {t.milestone or '-':<4} {t.department:<18} {o.registry.display(t.agent)[:34]:<34} a{t.attempts} {t.title[:60]}")
     return 0
+
+
+def cmd_review(args) -> int:
+    """The human reviewer's inbox: everything waiting on you, with context."""
+    o = _orch(args)
+    rows = o.store.q("SELECT * FROM approvals WHERE status='pending' ORDER BY ts")
+    print(f"{o.human['name']} — {o.human['title']}: {len(rows)} item(s) waiting\n")
+    for a in rows:
+        print(f"[{a['id']}] {a['kind'].upper()} {a['subject']}\n    {a['detail']}")
+        if a["kind"] == "gate":
+            t = o.store.get_task(a["subject"].split("#")[0])
+            if t:
+                print(f"    owner: {o.registry.display(t.agent)} ({t.department}) · branch {t.branch}")
+                for g in o.store.gate_records(t.id, t.attempts):
+                    print(f"    gate {g['gate']:<10} {g['decision']:<22} {o.registry.display(g['reviewer'])}")
+        print(f"    -> orch approve {a['id']}   |   orch changes {a['id']} --note '...'\n")
+    return 0
+
+
+def cmd_changes(args) -> int:
+    args.reject = True
+    if not args.note:
+        print("--note is required: tell the team what to change"); return 2
+    return cmd_approve(args)
 
 
 def cmd_approve(args) -> int:
     o = _orch(args)
-    row = o.store.decide_approval(args.id, not args.reject, "human:cli", args.note or "")
+    row = o.store.decide_approval(args.id, not args.reject, f"human:{o.human['name']}", args.note or "")
     print(f"{row['id']} {row['kind']} {row['subject']} -> {row['status']}")
     if row["kind"] == "release" and row["status"] == "approved":
         sha = o.git.promote(o.git.integration, o.git.main)
@@ -266,6 +300,9 @@ def main(argv=None) -> int:
     p = sub.add_parser("plan"); p.add_argument("--milestones", required=True); p.set_defaults(f=cmd_plan)
     p = sub.add_parser("run"); p.add_argument("--milestone"); p.add_argument("--max-tasks", type=int); p.set_defaults(f=cmd_run)
     p = sub.add_parser("status"); p.add_argument("--json", action="store_true"); p.add_argument("--tasks", action="store_true"); p.set_defaults(f=cmd_status)
+    p = sub.add_parser("review", help="your inbox as Main Reviewer: everything waiting on you"); p.set_defaults(f=cmd_review)
+    p = sub.add_parser("changes", help="request changes on a pending item; the note goes back to the team as feedback")
+    p.add_argument("id"); p.add_argument("--note", required=True); p.set_defaults(f=cmd_changes)
     p = sub.add_parser("approve"); p.add_argument("id"); p.add_argument("--reject", action="store_true"); p.add_argument("--note"); p.set_defaults(f=cmd_approve)
     p = sub.add_parser("release"); p.add_argument("--milestone"); p.set_defaults(f=cmd_release)
     p = sub.add_parser("task"); p.add_argument("action", choices=["add", "show", "retry", "unblock", "cancel"])

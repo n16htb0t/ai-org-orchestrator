@@ -48,7 +48,13 @@ class GatePipeline:
         return risk
 
     def required(self, risk: str) -> list[str]:
-        return list(self.o.policy["gates"][risk])
+        """Policy pipeline for the risk level, plus the human reviewer when risk reaches their review level."""
+        from ..core.models import RISKS
+        gates = list(self.o.policy["gates"][risk])
+        level = self.o.human["review_level"]
+        if level in RISKS and RISKS.index(risk) >= RISKS.index(level) and "human" not in gates:
+            gates.append("human")
+        return gates
 
     # -- run -------------------------------------------------------------------
     def run(self, task: Task, wt: Path, risk: str, attempt: int) -> list[GateOutcome]:
@@ -145,9 +151,11 @@ class GatePipeline:
             if not self.o.store.approved("gate", subject):
                 aid = self.o.store.request_approval("gate", subject, f"{task.title} (pre-authorized)")
                 self.o.store.decide_approval(aid, True, "human:pre-authorized", "pre-authorized for this kind")
-            return GateOutcome("human", "APPROVED", "human", "human approval recorded", [])
-        self.o.store.request_approval("gate", subject, f"[{task.department}] {task.title} — risk critical")
-        return GateOutcome("human", "PENDING", "human", "awaiting human approval: orch approve", [])
+            return GateOutcome("human", "APPROVED", f"human:{self.o.human['name']}", "human approval recorded", [])
+        summ = str(task.result.get("summary", ""))[:300]
+        self.o.store.request_approval("gate", subject, f"[{task.department}] {task.title} — risk "
+                                      f"{task.result.get('effective_risk', task.risk)}. {summ}")
+        return GateOutcome("human", "PENDING", f"human:{self.o.human['name']}", "awaiting human review", [])
 
     # -- integration guard -------------------------------------------------------
     def verify_for_integration(self, task: Task, wt: Path, attempt: int, risk: str) -> None:

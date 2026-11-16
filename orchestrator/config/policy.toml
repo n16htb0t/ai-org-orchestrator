@@ -5,6 +5,14 @@ source_root = "project-source"
 main_branch = "main"
 integration_branch = "integration"
 
+# The human in the loop: Project Owner & Main Reviewer. Sits above the Project Manager.
+[human]
+name = "You"
+handle = ""                       # GitHub handle, e.g. "@octocat"
+title = "Project Owner & Main Reviewer"
+review_level = "critical"         # tasks at/above this effective risk wait for your review: low|medium|high|critical
+milestone_signoff = true          # each finished milestone waits for your sign-off before the next one starts
+
 [execution]
 max_parallel = 3              # concurrent agent runs
 max_attempts = 3              # owner attempts per task before escalation

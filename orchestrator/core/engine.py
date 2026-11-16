@@ -55,6 +55,11 @@ class Orchestrator:
         self.ex = self.policy["execution"]
         self.project_name = self.store.kv_get("project_name") or self.repo.name
         self.preauth: set[str] = set(json.loads(self.store.kv_get("preauth") or "[]"))
+        h = self.policy.get("human", {})
+        self.human = {"name": h.get("name", "You"), "handle": h.get("handle", ""),
+                      "title": h.get("title", "Project Owner & Main Reviewer"),
+                      "review_level": h.get("review_level", "critical"),
+                      "milestone_signoff": bool(h.get("milestone_signoff", True))}
         self.log = lambda msg: print(f"[orch {time.strftime('%H:%M:%S')}] {msg}", flush=True)
         self.merge_lock = threading.Lock()     # integration queue (long: merge + integration tests)
         self._reserve_lock = threading.Lock()
@@ -127,7 +132,7 @@ class Orchestrator:
         retries = int(self.ex["transient_retries"])
         res: AgentResult | None = None
         for i in range(retries + 2):
-            self.log(f"{task.id} {purpose:<13} {agent.id} ({call.model})")
+            self.log(f"{task.id} {purpose:<13} {agent.display} ({call.model})")
             run_id = self.store.start_run(task.id, agent.id, dept.id, purpose, call.model, str(log_path), len(call.prompt))
             res = self.provider.run(call)
             self.store.end_run(run_id, res.ok, res.error)
@@ -372,7 +377,7 @@ class Orchestrator:
                                        {"blockers": out.get("blockers", [])})
             return
         self._spawn_requests(task, out.get("requests") or [])
-        sha = self.git.commit_all(wt, f"{task.id}: {task.title}\n\n{out.get('summary', '')[:900]}", agent.title)
+        sha = self.git.commit_all(wt, f"{task.id}: {task.title}\n\n{out.get('summary', '')[:900]}\n\nAgent: {agent.display} ({d.name})", agent.display)
         has_work = bool(sha) or bool(self.git.branch_diff_paths(task.branch))
         if not has_work:
             self._reject(task, "no deliverable", "No file changes were produced. Deliver the actual artifacts.")
@@ -481,10 +486,14 @@ class Orchestrator:
                 if not rows or rows[0]["status"] == "pending":
                     continue
                 if rows[0]["status"] == "rejected":
-                    self._reject(t, "human rejected", "A human reviewer rejected this change at the approval gate.")
+                    note = self.store.q("SELECT note FROM approvals WHERE kind='gate' AND subject=? ORDER BY ts DESC LIMIT 1",
+                                        (subject,))[0]["note"] or "no reason given"
+                    self._reject(t, "human requested changes",
+                                 f"{self.human['name']} ({self.human['title']}) requested changes: {note}")
                     continue
                 wt = self.git.worktree(t.id, t.branch)
-                self.store.record_gate(t.id, t.attempts, "human", "human", "APPROVED", self.git.sha("HEAD", cwd=wt), "")
+                self.store.record_gate(t.id, t.attempts, "human", f"human:{self.human['name']}", "APPROVED",
+                                       self.git.sha("HEAD", cwd=wt), "")
                 self.store.set_status(t, "review", reason="human approved")
                 try:
                     self.integrate(t, wt, t.attempts, t.result.get("effective_risk", "critical"))
@@ -508,6 +517,48 @@ class Orchestrator:
     # ------------------------------------------------------------------ loop
     def run(self, milestone: str | None = None, max_tasks: int | None = None) -> dict:
         self.recover()
+        while True:
+            self._run_loop(milestone, max_tasks)
+            if not milestone or self.milestone_review(milestone) != "replanned":
+                break
+        with self.merge_lock:
+            self.board.sync()
+        return self.summary()
+
+    # ------------------------------------------------------- human review
+    def milestone_state(self, m: str) -> dict:
+        ts = [t for t in self.store.tasks(milestone=m) if t.kind in ("work", "discovery")]
+        open_def = self.store.q("SELECT d.severity FROM defects d JOIN tasks t ON t.id=d.task_id "
+                                "WHERE t.milestone=? AND d.status='open'", (m,))
+        spend = self.store.q("SELECT COALESCE(SUM(u.cost_usd),0) c FROM usage u JOIN tasks t ON t.id=u.task_id "
+                             "WHERE t.milestone=?", (m,))[0]["c"]
+        return {"tasks": len(ts), "completed": sum(t.status == "completed" for t in ts),
+                "done": bool(ts) and all(t.status in ("completed", "cancelled") for t in ts),
+                "open_defects": [d["severity"] for d in open_def], "spend": spend}
+
+    def milestone_review(self, m: str) -> str:
+        """Human sign-off of a finished milestone. Returns approved | pending | replanned | open."""
+        if not self.human["milestone_signoff"]:
+            return "approved"
+        st = self.milestone_state(m)
+        if not st["done"]:
+            return "open"
+        rows = self.store.q("SELECT * FROM approvals WHERE kind='milestone' AND subject=? ORDER BY ts DESC", (m,))
+        if rows and rows[0]["status"] == "approved":
+            return "approved"
+        if rows and rows[0]["status"] == "rejected" and not (rows[0]["note"] or "").startswith("[handled]"):
+            note = rows[0]["note"] or "no details given"
+            self.store.x("UPDATE approvals SET note=? WHERE id=?", ("[handled] " + note, rows[0]["id"]))
+            self.plan([m], feedback=f"{self.human['name']} ({self.human['title']}) reviewed milestone {m} and "
+                                    f"requested changes: {note}")
+            return "replanned"
+        detail = (f"Milestone {m} delivered: {st['completed']}/{st['tasks']} tasks, open defects "
+                  f"{', '.join(st['open_defects']) or 'none'}, spend ${st['spend']:.2f}. Review integration branch, "
+                  f"then approve to start the next milestone or request changes.")
+        self.store.request_approval("milestone", m, detail)
+        return "pending"
+
+    def _run_loop(self, milestone: str | None, max_tasks: int | None) -> None:
         parallel = int(self.ex["max_parallel"])
         started = 0
         running: dict[Future, str] = {}
@@ -530,9 +581,6 @@ class Orchestrator:
                     t = self.store.get_task(tid)
                     self.log(f"{tid} -> {t.status if t else '?'}")
         self.close_delegated()
-        with self.merge_lock:
-            self.board.sync()
-        return self.summary()
 
     # ------------------------------------------------------------- planning
     def discover(self) -> Task:
@@ -548,14 +596,16 @@ class Orchestrator:
                                             "Roadmap milestones follow the plan's build order",
                                             "Open questions are listed with the default assumed"])  # type: ignore[return-value]
 
-    def plan(self, milestones: list[str]) -> list[Task]:
+    def plan(self, milestones: list[str], feedback: str | None = None) -> list[Task]:
         if not self.store.approved("vision", "PROJECT_VISION.md"):
             raise RuntimeError("project vision not approved yet (run discovery and approve its human gate)")
         pm = self.registry.dept("project-management")
-        holder = self.create_task(title=f"Delivery plan for {', '.join(milestones)}", department="project-management",
+        rev = len(self.store.q("SELECT 1 FROM tasks WHERE kind='plan' AND title LIKE ?", (f"Delivery plan for {', '.join(milestones)}%",)))
+        suffix = f" (revision {rev + 1})" if feedback and rev else ""
+        holder = self.create_task(title=f"Delivery plan for {', '.join(milestones)}{suffix}", department="project-management",
                                   kind="plan", agent=pm.lead.id, stage="requirements", risk="low", complexity=4,
                                   priority=0, milestone=milestones[0])
-        holder = holder or next(t for t in self.store.tasks(kind="plan") if t.title.endswith(", ".join(milestones)))
+        holder = holder or next(t for t in self.store.tasks(kind="plan") if t.title.endswith(", ".join(milestones) + suffix))
         if holder.status == "completed":
             return [t for t in self.store.tasks() if t.milestone in milestones and t.kind == "work"]
         self.store.set_status(holder, "in_progress")
@@ -567,6 +617,9 @@ class Orchestrator:
         existing = [f"- {t.id} [{t.department}] {t.title} ({t.status})" for t in self.store.tasks(kind="work")][:80]
         if existing:
             prompt += "\n\nAlready planned/completed tasks (do not duplicate; you may depend on their ids):\n" + "\n".join(existing)
+        if feedback:
+            prompt += ("\n\nHUMAN REVIEWER FEEDBACK (highest priority; plan only the additional tasks needed to address it):\n"
+                       + feedback)
         res = self.call_agent(holder, pm.lead, pm, "plan", prompt, schemas.PLAN, wt, tools=["Read", "Glob", "Grep"])
         self.git.remove_worktree(f"{holder.id}-plan")
         if not res.ok:

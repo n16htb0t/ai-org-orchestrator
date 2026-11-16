@@ -18,7 +18,7 @@ def _agent_node(a, by_agent, u, gate_by):
     ts = by_agent.get(a.id, [])
     st = u.get(a.id, {})
     active = [t for t in ts if t["status"] in ("in_progress", "review")]
-    return {"id": a.id, "title": a.title, "role": a.role, "focus": a.focus,
+    return {"id": a.id, "name": a.name, "display": a.display, "title": a.title, "role": a.role, "focus": a.focus,
             "status": "active" if active else ("worked" if st or ts else "idle"),
             "tasks": ts, "gates": gate_by.get(a.id, [])[-20:], "calls": st.get("calls", 0),
             "ok": st.get("ok", 0) or 0, "cost": round(st.get("cost", 0) or 0, 4),
@@ -50,7 +50,29 @@ def org_tree(orch) -> dict:
         depts.append({"id": d.id, "name": d.name, "gate_role": d.gate_role, "tier": d.tier, "budget": orch.dept_budget(d),
                       "write": d.write, "lead": lead, "specialists": specs,
                       "counts": {s: sum(t.status == s for t in dt) for s in {t.status for t in dt}}})
-    return {"name": orch.project_name, "departments": depts}
+    return {"name": orch.project_name, "human": orch.human, "departments": depts}
+
+
+def human_inbox(orch) -> dict:
+    """Everything waiting on the human reviewer, with enough context to decide."""
+    items = []
+    for a in orch.store.q("SELECT * FROM approvals WHERE status='pending' ORDER BY ts"):
+        item = dict(a)
+        if a["kind"] == "gate":
+            t = orch.store.get_task(a["subject"].split("#")[0])
+            if t:
+                item["task"] = {"id": t.id, "title": t.title, "department": t.department, "owner": orch.registry.display(t.agent),
+                                "summary": t.result.get("summary", ""), "files": t.result.get("files", [])[:40],
+                                "branch": t.branch, "risk": t.result.get("effective_risk", t.risk), "acceptance": t.acceptance}
+                item["gates"] = [dict(g, reviewer=orch.registry.display(g["reviewer"])) for g in orch.store.gate_records(t.id, t.attempts)]
+        elif a["kind"] == "milestone":
+            item["milestone"] = orch.milestone_state(a["subject"])
+            item["tasks"] = [{"id": t.id, "title": t.title, "department": t.department, "status": t.status,
+                              "summary": t.result.get("summary", "")[:300]} for t in orch.store.tasks(milestone=a["subject"])
+                             if t.kind in ("work", "discovery")]
+        items.append(item)
+    decided = orch.store.q("SELECT * FROM approvals WHERE status!='pending' ORDER BY decided_at DESC LIMIT 30")
+    return {"human": orch.human, "pending": items, "decided": decided, "github": orch.store.kv_get("github_url")}
 
 
 def timeseries(orch) -> dict:
@@ -186,6 +208,7 @@ def serve(orch, host: str = "127.0.0.1", port: int = 8765) -> None:
                 "/api/context": lambda: context_stats(orch),
                 "/api/runs": lambda: runs(orch, q.get("active") == "1"),
                 "/api/proposals": lambda: orch.store.q("SELECT * FROM proposals ORDER BY ts DESC"),
+                "/api/human": lambda: human_inbox(orch),
                 "/api/events": lambda: orch.store.q("SELECT * FROM events WHERE (? IS NULL OR task_id=?) ORDER BY id DESC LIMIT 120",
                                                     (q.get("task"), q.get("task"))),
             }
@@ -217,14 +240,15 @@ def serve(orch, host: str = "127.0.0.1", port: int = 8765) -> None:
             u = urlparse(self.path).path
             try:
                 if u == "/api/approve":
-                    row = orch.store.decide_approval(body["id"], bool(body.get("approve")), "human:dashboard", body.get("note", ""))
+                    row = orch.store.decide_approval(body["id"], bool(body.get("approve")), f"human:{orch.human['name']}",
+                                                     body.get("note", ""))
                     if row["kind"] == "release" and row["status"] == "approved":
                         sha = orch.git.promote(orch.git.integration, orch.git.main)
                         orch.push(orch.git.main)
                         row["released"] = sha
                     return self._send(200, row)
                 if u == "/api/proposal":
-                    return self._send(200, orch.decide_proposal(body["id"], bool(body.get("accept")), "human:dashboard",
+                    return self._send(200, orch.decide_proposal(body["id"], bool(body.get("accept")), f"human:{orch.human['name']}",
                                                                 body.get("note", ""), body.get("department") or None))
             except KeyError as e:
                 return self._send(404, {"error": f"unknown {e}"})

@@ -99,12 +99,12 @@ class Board:
             for t in mine:
                 when = _t.strftime("%Y-%m-%d %H:%M", _t.localtime(t.created_at))
                 c = cost.get(t.id, {})
-                h += [f"## {t.id} — {t.title}", f"- {when} · milestone {t.milestone or '-'} · stage {t.stage} · agent `{t.agent or '-'}`",
+                h += [f"## {t.id} — {t.title}", f"- {when} · milestone {t.milestone or '-'} · stage {t.stage} · agent **{self.o.registry.display(t.agent)}**",
                       f"- Status **{t.status}** after {t.attempts} attempt(s) · risk {t.result.get('effective_risk', t.risk)}"
                       f" · spend ${float(c.get('c') or 0):.3f} · {int(c.get('t') or 0):,} tokens"]
                 tg = [g for g in gates if g["task_id"] == t.id]
                 if tg:
-                    h.append("- Gates: " + "; ".join(f"a{g['attempt']} {g['gate']} {g['decision']} ({g['reviewer']})" for g in tg))
+                    h.append("- Gates: " + "; ".join(f"a{g['attempt']} {g['gate']} {g['decision']} ({self.o.registry.display(g['reviewer'])})" for g in tg))
                 if t.result.get("summary"):
                     h.append(f"- Summary: {t.result['summary'][:600]}")
                 for f in t.feedback[-3:]:
@@ -113,9 +113,10 @@ class Board:
             reviewed = [g for g in gates if g["reviewer"] in {a.id for a in d.agents}]
             if reviewed:
                 h += ["## Gate decisions made by this department", ""]
-                h += [f"- {g['task_id']} {g['gate']} → {g['decision']} ({g['reviewer']})" for g in reviewed]
+                h += [f"- {g['task_id']} {g['gate']} → {g['decision']} ({self.o.registry.display(g['reviewer'])})" for g in reviewed]
             out[f"departments/{d.id}/HISTORY.md"] = "\n".join(h) + "\n"
-            b = [f"# {d.name} — vision board", "", f"Lead: {d.lead.title}. Shared board: vision-board/.", ""]
+            b = [f"# {d.name} — vision board", "", f"Lead: {d.lead.display}. Team: " +
+                 ", ".join(a.display for a in d.specialists) + ". Shared board: vision-board/.", ""]
             dp = [p for p in props if p["department"] == d.id]
             b += ["## Proposals from this department", _table(dp, ["id", "status", "title", "recommendation"])]
             b += ["## Requests received", _table([m for m in msgs if m["to_dept"] == d.id], ["id", "from_dept", "kind", "task_id", "status", "body"])]

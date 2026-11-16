@@ -102,9 +102,9 @@ def scaffold(dest: Path, plan: Path, name: str) -> Registry:
         wd = dest / "departments" / d.id
         wd.mkdir(parents=True, exist_ok=True)
         if not (wd / "README.md").exists():
-            spec = "\n".join(f"- `{a.id}` — {a.title}{(': ' + a.focus) if a.focus else ''}" for a in d.specialists)
+            spec = "\n".join(f"- **{a.name}** — {a.title} (`{a.id}`){(': ' + a.focus) if a.focus else ''}" for a in d.specialists)
             (wd / "README.md").write_text(
-                f"# {d.name}\n\nLead: **{d.lead.title}** (`{d.lead.id}`)\n\n## Specialists\n{spec}\n\n"
+                f"# {d.name}\n\nLead: **{d.lead.name}** — {d.lead.title} (`{d.lead.id}`)\n\n## Specialists\n{spec}\n\n"
                 f"## Ownership (write scope)\n" + "\n".join(f"- `{g}`" for g in d.write) +
                 ("\n\nExcluded: " + ", ".join(f"`{g}`" for g in d.exclude) if d.exclude else "") +
                 f"\n\n## Defaults\n- Model tier: {d.tier}\n- Budget: ${d.budget_usd}\n- Risk floor: {d.min_risk}\n"

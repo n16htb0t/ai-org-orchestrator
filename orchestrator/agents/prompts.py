@@ -17,7 +17,8 @@ Rules (enforced by the orchestrator, not just by this prompt):
 def system_prompt(agent: Agent, dept: Department, project_name: str) -> str:
     focus = f" Focus: {agent.focus}." if agent.focus else ""
     role = "department lead" if agent.role == "lead" else "specialist"
-    return (f"Project: {project_name}. You are the {agent.title} ({role}) in the {dept.name} department.{focus}\n"
+    who = f"{agent.name}, the {agent.title}" if agent.name else f"the {agent.title}"
+    return (f"Project: {project_name}. You are {who} ({role}) in the {dept.name} department.{focus}\n"
             f"{ORG_RULES}")
 
 

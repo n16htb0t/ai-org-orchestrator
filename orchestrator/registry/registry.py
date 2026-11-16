@@ -17,6 +17,12 @@ class Agent:
     department: str
     role: str              # lead | specialist
     focus: str = ""
+    name: str = ""         # friendly first name, unique across the organization
+
+    @property
+    def display(self) -> str:
+        """e.g. 'Maya · Backend Architect' — what humans see in logs, UI, commits."""
+        return f"{self.name} · {self.title}" if self.name else self.title
 
 
 @dataclass
@@ -39,7 +45,14 @@ class Department:
 
 
 class Registry:
-    def __init__(self, departments: list[Department]):
+    def __init__(self, departments: list[Department], name_overrides: dict[str, str] | None = None):
+        from dataclasses import replace
+        from .names import assign_names
+        ids = [a.id for d in departments for a in d.agents]
+        names = assign_names(ids, {k: v for k, v in (name_overrides or {}).items() if k in ids})
+        for d in departments:
+            d.lead = replace(d.lead, name=names[d.lead.id])
+            d.specialists = [replace(a, name=names[a.id]) for a in d.specialists]
         self.departments = {d.id: d for d in departments}
         self.agents: dict[str, Agent] = {}
         for d in departments:
@@ -53,7 +66,11 @@ class Registry:
         path = Path(path) if path else PKG_CONFIG / "departments.toml"
         data = tomllib.loads(path.read_text())
         depts = []
+        overrides: dict[str, str] = {}
         for raw in data.get("department", []):
+            for a in [raw.get("lead", {}), *raw.get("specialists", [])]:
+                if a.get("name"):
+                    overrides[a["id"]] = a["name"]
             try:
                 did = raw["id"]
                 lead = Agent(raw["lead"]["id"], raw["lead"]["title"], did, "lead", raw["lead"].get("focus", ""))
@@ -68,12 +85,16 @@ class Registry:
                 ))
             except KeyError as e:
                 raise ConfigError(f"department config missing {e}: {raw.get('id')}") from e
-        return cls(depts)
+        return cls(depts, overrides)
 
     def dept(self, did: str) -> Department:
         if did not in self.departments:
             raise ConfigError(f"unknown department {did!r}")
         return self.departments[did]
+
+    def display(self, agent_id: str | None) -> str:
+        a = self.agents.get(agent_id or "")
+        return a.display if a else (agent_id or "-")
 
     def gate_department(self, role: str) -> Department:
         for d in self.departments.values():
