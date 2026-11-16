@@ -30,7 +30,7 @@ unblock, override, add task, scout, memory, run in background.
 
 | Area | What you get |
 |---|---|
-| Pipeline | discovery (spec: `PROJECT_*.md`) → org design for this project → milestone plans (owners, acceptance criteria, REQ refs, deps, file paths) → parallel build → gates → integration → your milestone sign-off → release (tag + GitHub Release) |
+| Pipeline | discovery (spec: `.ai-org/spec/PROJECT_*.md`) → org design for this project → milestone plans (owners, acceptance criteria, REQ refs, deps, file paths) → parallel build → gates → integration → your milestone sign-off → release (tag + GitHub Release) |
 | Human authority | Inbox ("Needs you"); approve / request changes; notes on tasks, org-wide directives; agents ask you questions; pause, stop, retry, cancel, override any gate; revert a merged task; several humans with roles (owner, maintainer, reviewer, observer) |
 | Quality | risk-based gates: department tests, CI checks, QA (or combined QA+review), independent review, security, supervisor or human merge approval; tamper check between gating and merge; honest defect lifecycle (P0–P4) and traceability matrix |
 | Isolation | git worktree + branch per task; bubblewrap OS sandbox (writes only to the task, secrets like `~/.ssh` hidden); write scope enforced on the real diff and in CI; gate agents cannot change the implementation or gate their own work |
@@ -63,8 +63,8 @@ Global options: `-C <project>` (or `$ORCH_REPO`), `--as <human>` (or `$ORCH_AS`)
 [Competitive analysis](docs/COMPETITIVE_ANALYSIS.md)
 
 ## Configuration
-Per project, in the project repo: `orchestration/departments.toml` (departments, agents, write scopes, skills,
-budgets) and `orchestration/policy.toml` (gates, risk rules, human roles, merge approval, providers and routing,
+Per project, in the project repo: `.ai-org/config/departments.toml` (departments, agents, write scopes, skills,
+budgets) and `.ai-org/config/policy.toml` (gates, risk rules, human roles, merge approval, providers and routing,
 budgets, sandbox, GitHub, notifications, watchdog).
 
 ## Known limits

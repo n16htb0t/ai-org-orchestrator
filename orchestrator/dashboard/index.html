@@ -975,7 +975,7 @@ VIEW_RENDER.showcase = () => {
   <div class="toolbar">${segc("scCat", [["all", "All", D.items.length], ...Object.keys(CAT).filter(c => D.counts[c]).map(c => [c, CAT[c], D.counts[c]])], 'aria-label="Category"')}
   <label class="sr" for="scDept">Department</label><select class="select" id="scDept" data-set="scDept"><option value="">All departments</option>${depts.map(d => `<option value="${esc(d)}" ${S.ui.scDept === d ? "selected" : ""}>${esc(deptName(d))}</option>`).join("")}</select>
   ${searchBox("scQ", "Search deliverables")}</div>`;
-  if (!D.items.length) return head + `<div class="panel">${empty("Nothing to show yet", "When research, market or competitive-intelligence agents finish a report, or a coding task merges, the result appears here to read or review.", "Reports come from completed tasks and from markdown under <code>departments/</code>, <code>shared/knowledge-base/</code> and <code>PROJECT_*.md</code>.")}</div>`;
+  if (!D.items.length) return head + `<div class="panel">${empty("Nothing to show yet", "When research, market or competitive-intelligence agents finish a report, or a coding task merges, the result appears here to read or review.", "Reports come from completed tasks and from markdown under <code>.ai-org/departments/</code>, <code>.ai-org/shared/knowledge-base/</code> and <code>.ai-org/spec/PROJECT_*.md</code> (legacy repos: at the root).")}</div>`;
   const list = items.length ? `<div class="panel list sc-list" role="list">${items.map(i => `<button class="sc-item" role="listitem" data-act="scSel" data-id="${esc(i.id)}" aria-current="${sel && sel.id === i.id}">
     <div class="t clip">${esc(i.title)}</div><div class="m"><span>${esc(CAT[i.category] || i.category)}</span><span>· ${esc(deptName(i.department))}</span>${i.ts ? `<span>· ${esc(day(i.ts))}</span>` : ""}${i.kind === "task" && i.code_files ? `<span>· ${i.code_files} code files</span>` : ""}</div></button>`).join("")}</div>`
     : `<div class="panel">${empty("No matches", "Clear the search or pick another category.")}</div>`;
@@ -1260,7 +1260,7 @@ VIEW_RENDER.memory = () => {
     {empty: empty("Memory is empty", "Agents save lessons from their work, gates record recurring problems, and you can add facts above. Relevant items are included in later prompts.")})}</div>`, `<span class="faint">${M.memory.length} items</span>`);
   h += sec("Installed skills", `<div class="panel">${table([["Skill", r => `<b>${esc(r.name)}</b>`], ["What it is for", r => `<span class="mute clip">${esc(r.description)}</span>`],
     ["Used by", r => r.global ? "Everyone" : esc([...r.departments.map(deptName), ...r.agents.map(first)].join(", ") || "Not assigned")], ["File", r => `<code>${esc(r.path)}</code>`]], M.skills,
-    {empty: empty("No skills installed", "Install a Claude-Code-compatible skill with <code>orch skill add &lt;path&gt;</code>, then assign it to departments in <code>orchestration/departments.toml</code>. Agents see a one-line index and read the skill only when relevant.")})}</div>`);
+    {empty: empty("No skills installed", "Install a Claude-Code-compatible skill with <code>orch skill add &lt;path&gt;</code>, then assign it to departments in <code>.ai-org/config/departments.toml</code> (legacy: <code>orchestration/</code>). Agents see a one-line index and read the skill only when relevant.")})}</div>`);
   return h;
 };
 

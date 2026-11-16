@@ -18,10 +18,10 @@ def dash(org):
 
     def work(c):
         if "Research" in c.prompt and "market" in c.prompt.lower():
-            write(c, "departments/research/market-sizing.md", "# Market sizing\n\n| Segment | Size |\n|---|---|\n| SMB | 3M |\n")
-            return done("Sized the market", ["departments/research/market-sizing.md"])
-        write(c, "project-source/backend/app/a.py", "def a():\n    return 1\n")
-        return done("Built endpoint a", ["project-source/backend/app/a.py"])
+            write(c, ".ai-org/departments/research/market-sizing.md", "# Market sizing\n\n| Segment | Size |\n|---|---|\n| SMB | 3M |\n")
+            return done("Sized the market", [".ai-org/departments/research/market-sizing.md"])
+        write(c, "app/backend/app/a.py", "def a():\n    return 1\n")
+        return done("Built endpoint a", ["app/backend/app/a.py"])
 
     mock.on(lambda c: c.purpose == "work", work)
     o.create_task(title="Endpoint A", department="backend", milestone="M1", acceptance=["a"])
@@ -91,7 +91,7 @@ def test_get_endpoints(dash):
     assert code == 200 and a["agent"]["id"] == agent and a["tasks"]
 
     code, d = get(base, f"/api/diff?task={t['id']}")
-    assert code == 200 and d["commits"] and "project-source/backend/app/a.py" in d["diff"]
+    assert code == 200 and d["commits"] and "app/backend/app/a.py" in d["diff"]
     assert d["files"][0]["add"] >= 2
 
     sc = get(base, "/api/showcase")[1]
@@ -103,7 +103,7 @@ def test_get_endpoints(dash):
     assert get(base, "/api/file?path=departments/nope.md")[0] == 404
 
 
-@pytest.mark.parametrize("path", ["../secret", "departments/../../etc/passwd", "/etc/passwd", "%2Fetc%2Fpasswd",
+@pytest.mark.parametrize("path", ["../secret", ".ai-org/departments/../../etc/passwd", "/etc/passwd", "%2Fetc%2Fpasswd",
                                   "..%2F..%2Fetc%2Fpasswd", "C:%5Cwindows", ""])
 def test_file_rejects_escapes(dash, path):
     _, base, _ = dash
@@ -179,7 +179,7 @@ def test_approve_release_and_org(dash, monkeypatch):
     monkeypatch.setattr(o.prs, "release", lambda sha, version=None: f"v-{sha[:7]}")
     code, res = post(base, "/api/approve", {"id": aid, "approve": True}, token)
     assert code == 200 and res["released"] and res["release"].startswith("v-")
-    assert o.git.run("show", "main:project-source/backend/app/a.py", check=False).startswith("def a")
+    assert o.git.run("show", "main:app/backend/app/a.py", check=False).startswith("def a")
 
     calls = []
     monkeypatch.setattr(o.org, "apply", lambda: calls.append(1) or "applied")

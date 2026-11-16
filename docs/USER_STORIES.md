@@ -48,7 +48,7 @@ Legend: **Done** = implemented and covered by a test or a verified live run · *
 | C9 | to measure whether the AI org is getting better | Done | `orch eval` with hidden tests → `evals/results.jsonl`; `tests/test_eval.py` |
 | C10 | to pick the better of two attempts on critical work | Done | `best_of_n_risks`; `test_best_of_n_judge_can_pick_alternative` |
 | C11 | compliance-friendly records (traceability, defects, reviews) | Done | `quality/traceability.md`, `quality/defects/DEFECTS.md`, `reviews/`, department BOARD/HISTORY |
-| C12 | SSO / org-wide policy management | Missing | per-repo `orchestration/policy.toml` only |
+| C12 | SSO / org-wide policy management | Missing | per-repo `.ai-org/config/policy.toml` only |
 
 ## Persona 3 — Reviewer / maintainer (team member)
 

@@ -20,6 +20,9 @@ def _table(rows: list[dict], cols: list[str]) -> str:
     return out
 
 
+TASKS_NOTE = "Mirror of the orchestrator's task state. Written by the orchestrator only; do not edit by hand."
+
+
 class Board:
     def __init__(self, orch: "Orchestrator"):
         self.o = orch
@@ -32,7 +35,8 @@ class Board:
                   "milestone": t.milestone, "stage": t.stage, "risk": t.risk, "parent": t.parent_id,
                   "depends_on": t.depends_on, "attempts": t.attempts, "requirements": t.requirements,
                   "summary": (t.result or {}).get("summary", "")[:300]} for t in tasks]
-        files["tasks/INDEX.json"] = json.dumps(index, indent=1) + "\n"
+        org = self.o.layout.org
+        files[org("tasks/INDEX.json")] = json.dumps(index, indent=1) + "\n"
         folder = {"backlog": "backlog", "assigned": "assigned", "in_progress": "in-progress", "delegated": "in-progress",
                   "blocked": "blocked", "review": "review", "rejected": "rejected", "completed": "completed",
                   "failed": "blocked", "cancelled": "rejected"}
@@ -40,25 +44,25 @@ class Board:
         for r in index:
             by_folder[folder[r["status"]]].append(r)
         for f, rows in by_folder.items():
-            files[f"tasks/{f}/README.md"] = f"# Tasks: {f}\n\n" + _table(rows, ["id", "department", "status", "milestone", "title"])
+            files[org(f"tasks/{f}/README.md")] = f"# Tasks: {f}\n\n{TASKS_NOTE}\n\n" + _table(rows, ["id", "department", "status", "milestone", "title"])
 
         props = s.q("SELECT * FROM proposals ORDER BY ts")
-        files["vision-board/PROPOSALS.md"] = "# Proposals\n\nSubmitted by departments; the Project Manager decides.\n\n" + "".join(
+        files[org("vision-board/PROPOSALS.md")] = "# Proposals\n\nSubmitted by departments; the Project Manager decides.\n\n" + "".join(
             f"## {p['id']} — {p['title']}\n- Department: {p['department']} (task {p['task_id']})\n- Status: {p['status']}\n"
             f"- Problem: {p['problem']}\n- Recommendation: {p['recommendation']}\n- Evidence: {p['evidence']}\n"
             f"- Expected impact: {p['impact']}\n- Estimated cost: {p['cost']}\n- Risks: {p['risks']}\n"
             f"- Dependencies: {p['dependencies']}\n\n" for p in props if not p["title"].lower().startswith("open question"))
-        files["vision-board/OPEN-QUESTIONS.md"] = "# Open questions\n\n" + "".join(
+        files[org("vision-board/OPEN-QUESTIONS.md")] = "# Open questions\n\n" + "".join(
             f"- **{p['title']}** ({p['department']}): {p['problem']} — assumed default: {p['recommendation']} [{p['status']}]\n"
             for p in props if p["title"].lower().startswith("open question"))
         approvals = s.q("SELECT * FROM approvals ORDER BY ts")
-        files["vision-board/DECISIONS.md"] = "# Decisions and approvals\n\n" + _table(
+        files[org("vision-board/DECISIONS.md")] = "# Decisions and approvals\n\n" + _table(
             approvals, ["id", "kind", "subject", "status", "decided_by", "note"])
         msgs = s.q("SELECT * FROM messages ORDER BY ts DESC LIMIT 200")
-        files["vision-board/DISCUSSIONS.md"] = "# Inter-department messages (latest 200)\n\n" + _table(
+        files[org("vision-board/DISCUSSIONS.md")] = "# Inter-department messages (latest 200)\n\n" + _table(
             msgs, ["id", "from_dept", "to_dept", "kind", "task_id", "status", "body"])
         defects = s.q("SELECT * FROM defects ORDER BY ts")
-        files["quality/defects/DEFECTS.md"] = "# Defect register\n\n" + _table(
+        files[org("quality/defects/DEFECTS.md")] = "# Defect register\n\n" + _table(
             defects, ["id", "severity", "department", "task_id", "title", "requirement", "status", "verification"])
         trace = []
         for t in tasks:
@@ -67,13 +71,13 @@ class Board:
                 trace.append({"requirement": req, "task": t.id, "title": t.title, "status": t.status,
                               "gates": ", ".join(f"{g['gate']}:{g['decision']}" for g in gates)})
         trace.sort(key=lambda r: r["requirement"])
-        files["quality/traceability.md"] = "# Requirements traceability matrix\n\n" + _table(
+        files[org("quality/traceability.md")] = "# Requirements traceability matrix\n\n" + _table(
             trace, ["requirement", "task", "title", "status", "gates"])
         files.update(self.department_files(tasks))
         files.update(self.o.memory.files())
         from ..dashboard.metrics import metrics
         m = metrics(self.o)
-        files["tasks/STATUS.md"] = (f"# Orchestration status\n\n- Progress: {m['project']['progress_pct']}%\n"
+        files[org("tasks/STATUS.md")] = (f"# Orchestration status\n\n- Progress: {m['project']['progress_pct']}%\n"
                                     f"- Current stage: {m['project']['current_stage']}\n"
                                     f"- Active milestone: {m['project']['active_milestone']}\n"
                                     f"- Spend: ${m['cost']['total_usd']:.2f}\n"
@@ -115,9 +119,9 @@ class Board:
             if reviewed:
                 h += ["## Gate decisions made by this department", ""]
                 h += [f"- {g['task_id']} {g['gate']} → {g['decision']} ({self.o.registry.display(g['reviewer'])})" for g in reviewed]
-            out[f"departments/{d.id}/HISTORY.md"] = "\n".join(h) + "\n"
+            out[self.o.layout.org(f"departments/{d.id}/HISTORY.md")] = "\n".join(h) + "\n"
             b = [f"# {d.name} — vision board", "", f"Lead: {d.lead.display}. Team: " +
-                 ", ".join(a.display for a in d.specialists) + ". Shared board: vision-board/.", ""]
+                 ", ".join(a.display for a in d.specialists) + ". Shared board: {self.o.layout.org('vision-board/')}.", ""]
             dp = [p for p in props if p["department"] == d.id]
             b += ["## Proposals from this department", _table(dp, ["id", "status", "title", "recommendation"])]
             b += ["## Requests received", _table([m for m in msgs if m["to_dept"] == d.id], ["id", "from_dept", "kind", "task_id", "status", "body"])]
@@ -126,7 +130,7 @@ class Board:
             findings = [{"task": g["task_id"], "gate": g["gate"], "decision": g["decision"], "by": g["reviewer"], "notes": (g["notes"] or "")[:200]}
                         for g in gates if any(t.id == g["task_id"] for t in mine) and g["decision"] not in ("PASS", "APPROVED", "SKIPPED")]
             b += ["## Review findings on our work", _table(findings, ["task", "gate", "decision", "by", "notes"])]
-            out[f"departments/{d.id}/BOARD.md"] = "\n".join(b) + "\n"
+            out[self.o.layout.org(f"departments/{d.id}/BOARD.md")] = "\n".join(b) + "\n"
         return out
 
     def sync(self) -> None:

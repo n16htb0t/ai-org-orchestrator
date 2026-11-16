@@ -10,8 +10,9 @@ from pathlib import Path
 from ..core.models import Task
 from ..state.store import Store
 
-DOC_GLOBS = ["PROJECT_*.md", "shared/**/*.md", "shared/**/*.yaml", "shared/**/*.yml", "shared/**/*.json",
-             "vision-board/DECISIONS.md", "departments/*/README.md", "departments/**/*.md"]
+DOC_GLOBS = ["{spec}PROJECT_*.md", "{org}shared/**/*.md", "{org}shared/**/*.yaml", "{org}shared/**/*.yml",
+             "{org}shared/**/*.json", "{org}vision-board/DECISIONS.md", "{org}departments/*/README.md",
+             "{org}departments/**/*.md"]
 STOP = set("the and for with that this from into will must should have been are not you your each when then than "
            "also only shall can use used using all any per via".split())
 
@@ -22,7 +23,9 @@ def tokenize(text: str) -> set[str]:
 
 class ContextBuilder:
     def __init__(self, store: Store, policy: dict):
+        from ..core.layout import Layout
         self.store = store
+        self.layout = Layout.from_policy(policy)
         c = policy["context"]
         self.max_chars = int(c["max_context_chars"])
         self.max_summary = int(c["max_summary_chars"])
@@ -33,7 +36,7 @@ class ContextBuilder:
     def _docs(self, root: Path) -> list[Path]:
         seen, out = set(), []
         for g in DOC_GLOBS:
-            for p in sorted(root.glob(g)):
+            for p in sorted(root.glob(self.layout.expand(g))):
                 if p.is_file() and p not in seen and ".orch" not in p.parts and p.stat().st_size < 400_000:
                     seen.add(p); out.append(p)
         return out
@@ -63,9 +66,9 @@ class ContextBuilder:
             toks, excerpt = self._index(p, root)
             rel = str(p.relative_to(root))
             s = len(q & toks) / (1 + len(toks) ** 0.5)
-            if rel.startswith(("PROJECT_VISION", "PROJECT_REQUIREMENTS", "PROJECT_ARCHITECTURE")):
+            if rel.startswith(tuple(self.layout.spec(n) for n in ("PROJECT_VISION", "PROJECT_REQUIREMENTS", "PROJECT_ARCHITECTURE"))):
                 s += 0.3
-            if rel.startswith(f"departments/{task.department}/"):
+            if rel.startswith(self.layout.org(f"departments/{task.department}/")):
                 s += 0.5
             scored.append((s, rel, excerpt))
         scored.sort(key=lambda t: -t[0])

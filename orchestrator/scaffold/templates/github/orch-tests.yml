@@ -11,7 +11,9 @@ jobs:
       - uses: astral-sh/setup-uv@v5
       - name: backend tests
         run: |
-          if [ -f project-source/backend/pyproject.toml ]; then cd project-source/backend && uv run --python 3.12 pytest -q; else echo "no backend yet"; fi
+          # product root from policy.toml (.ai-org/config/ in the split layout, orchestration/ in legacy repos)
+          SRC=$(python3 -c "import os,tomllib;p='.ai-org/config/policy.toml' if os.path.exists('.ai-org/config/policy.toml') else 'orchestration/policy.toml';print(tomllib.load(open(p,'rb'))['project']['source_root'])")
+          if [ -f "$SRC/backend/pyproject.toml" ]; then cd "$SRC/backend" && uv run --python 3.12 pytest -q; else echo "no backend yet"; fi
   frontend:
     runs-on: ubuntu-latest
     steps:
@@ -20,4 +22,5 @@ jobs:
         with: { node-version: "22" }
       - name: frontend build + tests
         run: |
-          if [ -f project-source/frontend/package.json ]; then cd project-source/frontend && npm ci || npm install; npm run --if-present build; npm run --if-present test -- --run; else echo "no frontend yet"; fi
+          SRC=$(python3 -c "import os,tomllib;p='.ai-org/config/policy.toml' if os.path.exists('.ai-org/config/policy.toml') else 'orchestration/policy.toml';print(tomllib.load(open(p,'rb'))['project']['source_root'])")
+          if [ -f "$SRC/frontend/package.json" ]; then cd "$SRC/frontend" && npm ci || npm install; npm run --if-present build; npm run --if-present test -- --run; else echo "no frontend yet"; fi

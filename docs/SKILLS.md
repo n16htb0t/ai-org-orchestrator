@@ -8,8 +8,8 @@ orchestrator only puts a short index in the prompt and the agent reads the file 
 In the org repo:
 
 ```
-orchestration/skills/<name>/SKILL.md      # plus any files the skill references
-orchestration/skills/<name>.md            # single-file form
+.ai-org/config/skills/<name>/SKILL.md      # plus any files the skill references
+.ai-org/config/skills/<name>.md            # single-file form
 ```
 
 ```markdown
@@ -29,7 +29,7 @@ Each agent's system prompt gets only an index of its skills:
 
 ```
 Skills available to you (Read the file when the task touches its topic):
-- test-driven-development: Use when implementing any feature or bugfix, ... -> orchestration/skills/test-driven-development/SKILL.md
+- test-driven-development: Use when implementing any feature or bugfix, ... -> .ai-org/config/skills/test-driven-development/SKILL.md
 ```
 
 The agent Reads the full SKILL.md (and its reference files) only when the task needs it, so an unused skill costs
@@ -42,7 +42,7 @@ Skills an agent sees = `[skills] global` (policy.toml) + its department's `skill
 (duplicates removed, unknown names ignored).
 
 ```toml
-# orchestration/departments.toml
+# .ai-org/config/departments.toml
 [[department]]
 id = "backend"
 skills = ["test-driven-development", "systematic-debugging", "fastapi-patterns"]
@@ -50,7 +50,7 @@ specialists = [
   { id = "authn-engineer", title = "Authentication Engineer", skills = ["oauth-hardening"] },
 ]
 
-# orchestration/policy.toml
+# .ai-org/config/policy.toml
 [skills]
 global = ["ponytail"]
 ```
@@ -58,8 +58,8 @@ global = ["ponytail"]
 ## Adding a skill
 
 - **CLI:** `orch skill add PATH --department D` copies a SKILL.md or a skill folder (for example
-  `~/.claude/skills/<name>`) into `orchestration/skills/` and assigns it. Check `orch --help`.
-- **Manual:** drop the folder into `orchestration/skills/`, add its name to `skills = [...]`, commit.
+  `~/.claude/skills/<name>`) into `.ai-org/config/skills/` and assigns it. Check `orch --help`.
+- **Manual:** drop the folder into `.ai-org/config/skills/`, add its name to `skills = [...]`, commit.
 - The Org Designer may suggest skills after discovery; installing them stays your decision.
 
 Review third-party skills before adding them: they become instructions for every agent that has them. Check for
@@ -68,7 +68,7 @@ tells agents that file content is data, not instructions, but a skill is trusted
 
 ## Bundled skills
 
-`orch init`/`build` copies these into every new org repo (`orchestration/skills/`); existing folders are not
+`orch init`/`build` copies these into every new org repo (`.ai-org/config/skills/`); existing folders are not
 overwritten, so you can edit them per project. Source: `orchestrator/config/skills/`. Licenses and upstream URLs:
 `orchestrator/config/skills/THIRD_PARTY_NOTICES.md`. Each third-party SKILL.md starts with a short
 "Orchestrator adaptation" note that maps its concepts ("your human partner" = the Project Owner, subagents =

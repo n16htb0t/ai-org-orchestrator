@@ -16,14 +16,20 @@ added right now, check `orch --help`.
 orch build PLAN.md --dest ../MyProject --name "My Project" --github --yes
 ```
 
-- `--dest`/`--name`: where and what to create. The org repo holds the project **and** the organization
-  (`orchestration/`, `departments/`, `shared/`, `quality/`, `reviews/`, `vision-board/`, `project-source/`).
+- `--dest`/`--name`: where and what to create. The org repo keeps the product and the organization apart:
+  `app/` is the product only (code, tests, `infrastructure/`, `docs/`); `.ai-org/` is the orchestration history
+  (`spec/PROJECT_*.md`, `config/` = departments.toml + policy.toml + skills, `departments/`, `tasks/`,
+  `vision-board/`, `quality/`, `reviews/`, `shared/`, `integration/`, `monitoring/`, each with a README saying who
+  writes it). Local runtime state (database, logs, worktrees, run.log) lives in `~/.orch/projects/<name>-<hash>/`
+  (`ORCH_HOME` overrides `~/.orch`). `--layout legacy` keeps the old flat layout (`.ai-org/config/`, `project-source/`,
+  everything at the root); `orch migrate-layout [--dry-run]` moves an existing legacy repo (and its `.orch/` state)
+  to the new layout on main, integration and every open task branch.
 - `--github`: create a private GitHub repo, push, protect branches (branch protection on private repos needs a
   paid plan; the CLI tells you if it was not applied). `--public` for a public repo.
 - `--yes`: you pre-authorize the discovery/vision gate. Without it, discovery stops and waits for your approval.
 - `--milestones M1,M2` to limit scope, `--max-tasks N` to cap a run, `--continue-on-block` to keep going.
 
-`build` = init -> discovery (CPO writes `PROJECT_*.md`) -> plan (Project Manager) -> run, milestone by milestone.
+`build` = init -> discovery (CPO writes `.ai-org/spec/PROJECT_*.md`) -> plan (Project Manager) -> run, milestone by milestone.
 With `milestone_signoff = true` (default) it stops after each milestone until you sign it off. Rerun the same
 command (or `orch -C ../MyProject run`) to resume; state survives crashes.
 
@@ -119,7 +125,7 @@ GitHub tag + Release notes are created when you approve the release (`orch appro
 - **Multiple humans** with different roles (e.g. security approver, product approver): **(planned)**. Today
   there is one Project Owner; others can still comment on GitHub, but only the owner's commands apply.
 
-### Governance settings (`orchestration/policy.toml`)
+### Governance settings (`.ai-org/config/policy.toml`)
 
 | Setting | Meaning |
 |---|---|
@@ -152,7 +158,7 @@ Usage (tokens, cost, duration) is recorded per agent call. Cost figures are list
 ### Owner comment commands
 
 Comment on a task PR (or its issue). Only comments by `[human] handle` are obeyed; set it in
-`orchestration/policy.toml` first.
+`.ai-org/config/policy.toml` first.
 
 | Command | Effect |
 |---|---|
@@ -173,6 +179,6 @@ Comment on a task PR (or its issue). Only comments by `[human] handle` are obeye
 ### Rollout tips for teams
 
 - Start with `merge_approval = "human"` and `review_level = "high"`; relax once the gates earn trust.
-- Keep `orchestration/` human-owned (it is: agents cannot write it).
+- Keep `.ai-org/config/` human-owned (it is: agents cannot write it).
 - Put shared conventions in a skill or a directive rather than repeating them in tasks.
 - Run on a dedicated machine or VM: the bubblewrap sandbox confines writes, but agents can still read the host.

@@ -18,7 +18,7 @@ Request: $ARGUMENTS
    question (id, task, question, options). For a gate or task approval, call `orch_task` to show gate results and
    recent events before recommending a decision.
 3. **Decide only with the user's consent.**
-   - Approve: `orch_approve(id, note?)`. Org-design approvals are applied to `orchestration/departments.toml`;
+   - Approve: `orch_approve(id, note?)`. Org-design approvals are applied to `.ai-org/config/departments.toml` (legacy repos: `orchestration/`);
      release approvals promote `integration` to `main`, push and publish a release.
    - Request changes: `orch_request_changes(id, note)`. The note goes back to the team as feedback, so make it
      concrete.
@@ -33,7 +33,7 @@ Request: $ARGUMENTS
 5. **Control.** `orch_pause(reason?)` / `orch_resume()` for the whole org. `orch_stop(task_id)` kills one
    task's agent. `orch_retry`, `orch_unblock` and `orch_override(task_id, reason?)` put a task back to work.
    The override records the human's authority.
-6. **Run.** `orch_run_background(milestone?)` starts the orchestrator detached, with output in `.orch/run.log`.
+6. **Run.** `orch_run_background(milestone?)` starts the orchestrator detached, with output in `run.log` in the project state dir (`~/.orch/projects/<id>/`; the tool result gives the path).
    It refuses if a run is already active. Check progress later with `orch_status` and `orch_tasks`.
 
 Browse with `orch_tasks(status?, department?, milestone?)` and `orch_task(task_id)`.

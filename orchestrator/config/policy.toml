@@ -1,7 +1,10 @@
-# Orchestration policy. Copied into each org repo at orchestration/policy.toml; edit there per project.
+# Orchestration policy. Copied into each org repo at .ai-org/config/policy.toml (legacy repos: orchestration/policy.toml);
+# edit there per project.
 
 [project]
-source_root = "project-source"
+source_root = "app"               # the product (code, tests, infrastructure/, docs/)
+org_root = ".ai-org"              # orchestration history: spec/, config/, departments/, tasks/, quality/... (see core/layout.py)
+                                  # no org_root key = legacy layout (everything at the root, config in orchestration/)
 default_code_owner = "backend"   # owns source paths no department claims (layouts differ per project)
 main_branch = "main"
 integration_branch = "integration"
@@ -53,7 +56,7 @@ human_stale_min = 30             # remind you about items waiting this long
 stall_min = 45
 
 [skills]
-global = []                       # skill names (orchestration/skills/<name>) every agent sees
+global = []                       # skill names ({cfg}skills/<name>, i.e. .ai-org/config/skills/) every agent sees
 
 # Competitive-intelligence scans (department: competitive-intelligence).
 [scout]
@@ -201,7 +204,7 @@ critical = ["dept_tests", "qa", "review", "security", "human"]
 pattern = "(auth|password|secret|credential|crypto/|session|jwt|permission|security)"
 min_risk = "high"
 [[risk_rules]]
-pattern = "(^PROJECT_VISION\\.md$|^\\.github/)"
+pattern = "(^(\\.ai-org/spec/)?PROJECT_VISION\\.md$|^\\.github/)"
 min_risk = "critical"
 
 # OS sandbox for agent processes (bubblewrap). `/` read-only, private /tmp; writable: the task worktree + these.
@@ -214,6 +217,7 @@ hide = ["~/.ssh", "~/.gnupg", "~/.aws", "~/.azure", "~/.config/gcloud", "~/.kube
         "~/.config/google-chrome", "~/.config/chromium", "~/.local/share/keyrings"]
 
 # Deterministic department test commands, run in the task worktree. Skipped (recorded) when `when` path is absent.
+# Commands and `when` may use the layout tokens {src} {org} {spec} {cfg}.
 [[dept_tests]]
 department = "backend"
 when = "{src}/backend/pyproject.toml"

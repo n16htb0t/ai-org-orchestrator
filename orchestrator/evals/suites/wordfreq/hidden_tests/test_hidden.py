@@ -1,4 +1,4 @@
-"""Hidden acceptance tests: never shown to the agents. Run from project-source/wordfreq."""
+"""Hidden acceptance tests: never shown to the agents. Run from app/wordfreq."""
 import subprocess
 import sys
 
