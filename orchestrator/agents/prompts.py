@@ -23,7 +23,9 @@ def system_prompt(agent: Agent, dept: Department, project_name: str) -> str:
 
 WORK_TAIL = """
 Do the task now in this repository checkout. Implement real, working changes with tests where code is involved.
-Run relevant tests/linters you are allowed to run. Then return the structured result."""
+Run relevant tests/linters you are allowed to run. Agents cannot run Docker; after you finish, the orchestrator runs
+your department's deterministic checks (e.g. `docker compose up --wait` smoke tests) and their output is attached as
+evidence for QA. Then return the structured result."""
 
 DECOMPOSE_TAIL = """
 You are the department lead. Break this task into the smallest set (max {max_sub}) of independently executable
@@ -37,6 +39,10 @@ You are performing the QA gate for the deliverable above (task branch checked ou
 Independently verify it: run the test suites and, where possible, execute the actual code/app paths. Check every
 acceptance criterion with evidence. Add/extend tests ONLY under quality/ (you may not modify the implementation).
 Write a short report to quality/test-reports/{task_id}.md. Classify every defect P0-P4 with reproduction steps.
+Runtime checks that need tools you are not given (Docker, services) are run by the orchestrator in the
+deterministic checks shown above: use that output as evidence instead of failing for lack of access. If a criterion
+can be verified neither by you nor by those checks, report it as a P2 defect asking the owner/DevOps to add an
+automated check, rather than failing the whole deliverable for missing tooling alone.
 decision=PASS only if all acceptance criteria are verified and no P0/P1 defect exists."""
 
 REVIEW_TAIL = """

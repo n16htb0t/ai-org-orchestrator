@@ -79,12 +79,13 @@ class GatePipeline:
                 p = subprocess.run(cmd, shell=True, cwd=wt, capture_output=True, text=True, timeout=1200)
             except subprocess.TimeoutExpired:
                 return GateOutcome("dept_tests", "FAIL", "orchestrator", f"timeout: {cmd}", [])
-            tail = (p.stdout + p.stderr)[-2500:]
+            # progress/noise goes to stderr; keep results (stdout) last so they survive truncation
+            tail = (p.stderr[-1200:] + "\n--- stdout ---\n" + p.stdout[-2400:]) if p.returncode == 0 else (p.stdout + p.stderr)[-2500:]
             if p.returncode != 0:
                 return GateOutcome("dept_tests", "FAIL", "orchestrator", f"$ {cmd}\nexit {p.returncode}\n{tail}",
                                    [{"severity": "P1", "title": "Department test suite fails", "detail": tail,
                                      "steps": cmd, "expected": "exit 0", "actual": f"exit {p.returncode}"}])
-            notes.append(f"$ {cmd} -> ok\n{tail[-600:]}")
+            notes.append(f"$ {cmd} -> ok\n{tail[-2400:]}")
         return GateOutcome("dept_tests", "PASS" if any("-> ok" in n for n in notes) else "SKIPPED", "orchestrator",
                            "\n".join(notes), [])
 
@@ -102,8 +103,11 @@ class GatePipeline:
             agent = d.lead if d.gate_role == "review" else agent
         base = self.o.git.integration
         files = self.o.git.branch_diff_paths(self.o.git.run("rev-parse", "HEAD", cwd=wt))
+        det = [g for g in self.o.store.gate_records(task.id, attempt) if g["gate"] == "dept_tests"]
+        evidence = ("\n\n## Deterministic checks run by the orchestrator (trusted evidence: Docker/runtime checks you "
+                    "cannot run yourself are executed here)\n" + "\n".join(f"{g['decision']}: {g['notes'][-2500:]}" for g in det)) if det else ""
         prompt = (self.o.ctx.build(task, wt, d.write) + "\n\n## Owner's handoff summary\n" +
-                  str(task.result.get("summary", ""))[:1500] + "\n" +
+                  str(task.result.get("summary", ""))[:1500] + evidence + "\n" +
                   tail.format(task_id=task.id, files=", ".join(files[:80]) or "(none)", base=base))
         res = self.o.call_agent(task, agent, d, purpose, prompt, schema, wt, tools=d.tools)
         changed = self.o.git.changed_paths(wt)

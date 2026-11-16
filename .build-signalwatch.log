@@ -19,3 +19,28 @@ discovery -> completed
 [orch 01:55:36] T-83c1c1bb gate_qa       integration-test-specialist (sonnet)
 [orch 01:56:45] T-83c1c1bb gate_review   independent-reviewer (opus)
 [orch 01:57:32] T-83c1c1bb gate_security secrets-management (opus)
+=== milestone M1 ===
+[orch 01:59:27] T-83c1c1bb gate_qa       integration-test-specialist (sonnet)
+[orch 01:59:45] T-83c1c1bb gate_review   independent-reviewer (opus)
+[orch 02:00:10] T-83c1c1bb gate_security secrets-management (opus)
+[orch 02:01:10] T-83c1c1bb -> completed
+[orch 02:01:10] T-01128cca work          database-designer (sonnet)
+[orch 02:01:10] T-327ebacc work          iac-engineer (sonnet)
+[orch 02:01:10] T-8dc51080 work          backend-architect (sonnet)
+[orch 02:01:43] T-327ebacc gate_qa       ai-output-eval (sonnet)
+[orch 02:01:58] T-01128cca gate_qa       test-data (sonnet)
+[orch 02:02:14] T-327ebacc -> assigned
+[orch 02:02:14] T-327ebacc work          iac-engineer (sonnet)
+[orch 02:02:37] T-01128cca gate_review   independent-reviewer (sonnet)
+[orch 02:02:40] T-327ebacc -> blocked
+[orch 02:02:40] T-7f81cff2 work          test-strategy (sonnet)
+[orch 02:02:44] T-8dc51080 gate_qa       qa-manager (sonnet)
+[orch 02:02:57] T-01128cca -> completed
+[orch 02:02:57] T-cf227ae4 work          graphql-specialist (sonnet)
+[orch 02:03:31] T-8dc51080 gate_review   independent-reviewer (sonnet)
+[orch 02:03:48] T-7f81cff2 gate_review   independent-reviewer (sonnet)
+[orch 02:03:57] T-8dc51080 -> completed
+[orch 02:03:57] T-cab36c8d work          backend-architect (sonnet)
+[orch 02:04:09] T-7f81cff2 -> completed
+[orch 02:04:09] T-2037689c work          database-designer (sonnet)
+[orch 02:04:13] T-cf227ae4 gate_qa       test-data (sonnet)
