@@ -504,6 +504,28 @@ class Orchestrator:
                 "basis": f"{len(allc)} completed tasks (avg ${avg_c:.2f}, {avg_d / 60:.0f} min each), {par} in parallel",
                 "remaining_budget_usd": round(self.total_budget() - self.store.spend(), 2)}
 
+    def verify_not_needed(self, task: Task, wt: Path, agent: Agent, out: dict, attempt: int) -> None:
+        """An agent says the work is already there. One independent reviewer call confirms it (no fake completions)."""
+        rd = self.registry.gate_department("review")
+        if rd.id == task.department:
+            rd = self.registry.dept("architecture")
+        prompt = (self.ctx.build(task, wt, []) + prompts.NOT_NEEDED_TAIL.format(claim=str(out.get("summary", ""))[:1500]))
+        res = self.call_agent(task, rd.lead, rd, "gate_review", prompt, schemas.REVIEW_GATE, wt, tools=["Read", "Glob", "Grep", "Bash"])
+        self.git.revert_paths(wt, self.git.changed_paths(wt))
+        decision = res.output.get("decision") if res.ok else "ERROR"
+        self.store.record_gate(task.id, attempt, "not_needed", rd.lead.id, decision or "ERROR",
+                               self.git.sha("HEAD", cwd=wt), str(res.output.get("summary", res.error or ""))[:2000])
+        if decision in ("APPROVED", "APPROVED_WITH_CHANGES"):
+            task.result.update({"summary": f"No change needed (verified by {rd.lead.display}): {out.get('summary', '')}"[:1500],
+                                "no_change": True})
+            self.store.save_task(task)
+            self.store.set_status(task, "completed", reason="verified: no change needed")
+            self.git.remove_worktree(task.id)
+            return
+        issues = "; ".join(i.get("title", "") for i in (res.output.get("issues") or [])[:6]) if res.ok else (res.error or "")
+        self._reject(task, "no-change claim not verified",
+                     f"Your 'not needed' claim was not confirmed by {rd.lead.display}: {issues}. Deliver the missing work.")
+
     # ------------------------------------------------------------- best-of-N
     def _best_of_n_applies(self, task: Task, attempt: int) -> bool:
         risks = self.ex.get("best_of_n_risks", [])
@@ -644,6 +666,9 @@ class Orchestrator:
             task.attempts -= 1                       # waiting on the human is not a failed attempt
             self.store.save_task(task)
             self.store.set_status(task, "blocked", reason="waiting for the human's answer", gate="question")
+            return
+        if out.get("status") == "not_needed" and not changed:
+            self.verify_not_needed(task, wt, agent, out, attempt)
             return
         if out.get("status") == "blocked":
             dep_ids = self._spawn_requests(task, out.get("requests") or [], blocking_only=True)

@@ -320,3 +320,28 @@ def test_ci_gate_skips_quickly_when_no_run_starts(org, monkeypatch):
     t0 = time.time()
     decision, why = o.prs.ci_status("abc123", timeout_sec=600, poll_sec=0.01)
     assert decision == "SKIPPED" and "no CI run started" in why and time.time() - t0 < 5
+
+
+def test_not_needed_claim_verified_by_reviewer(org):
+    o, mock = org
+    mock.on(lambda c: c.purpose == "work", lambda c: {"status": "not_needed", "summary": "already renamed in T-1",
+                                                      "files_changed": []})
+    seen = {}
+
+    def review(c):
+        seen["prompt"] = c.prompt
+        return {"decision": "APPROVED", "summary": "confirmed", "issues": []}
+    mock.on(lambda c: c.purpose == "gate_review", review)
+    t = add(o, title="Rename test file")
+    o.run()
+    t = o.store.get_task(t.id)
+    assert t.status == "completed" and t.result.get("no_change") and t.attempts == 1
+    assert "already renamed in T-1" in seen["prompt"]
+    assert any(g["gate"] == "not_needed" for g in o.store.gate_records(t.id))
+    # rejected claim goes back to the owner
+    mock.on(lambda c: c.purpose == "gate_review", lambda c: {"decision": "REJECTED", "summary": "x",
+                                                             "issues": [{"severity": "P2", "title": "file still old name", "detail": "d"}]})
+    t2 = add(o, title="Another rename")
+    o.ex["max_attempts"] = 1
+    o.run()
+    assert o.store.get_task(t2.id).status == "failed"

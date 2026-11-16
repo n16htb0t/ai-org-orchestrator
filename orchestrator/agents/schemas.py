@@ -12,7 +12,8 @@ _request = {"type": "object", "properties": {
     "required": ["to_department", "title", "description"]}
 
 WORK = {"type": "object", "properties": {
-    "status": {"type": "string", "enum": ["done", "blocked"]},
+    "status": {"type": "string", "enum": ["done", "blocked", "not_needed"],
+               "description": "not_needed = the repo already satisfies every acceptance criterion; explain why in summary"},
     "summary": {"type": "string", "description": "<=1200 chars handoff summary: what was built, where, how to use it"},
     "files_changed": {"type": "array", "items": {"type": "string"}},
     "tests_run": {"type": "array", "items": {"type": "string"}},

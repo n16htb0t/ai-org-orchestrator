@@ -17,6 +17,9 @@ Rules (enforced by the orchestrator, not just by this prompt):
   the spec does not settle, credentials/accounts), put it in `questions` (blocking=true only if you cannot continue;
   otherwise state the default you assumed and keep going). Answers you received appear under FEEDBACK.
 - Record durable learnings (conventions, gotchas, decisions) in `learnings` so future agents don't rediscover them.
+- If the repository already satisfies every acceptance criterion (work done elsewhere, task obsolete), return
+  status "not_needed" with the evidence in summary — an independent reviewer verifies it. Never claim "done"
+  without changes.
 - Finish by returning the structured result. Use status "blocked" only when truly unable to proceed, listing blockers."""
 
 
@@ -143,3 +146,9 @@ The task branch was merged with the latest integration branch and git reported c
 Resolve every conflict in those files so BOTH your task's intent and the newly integrated work are preserved
 (conflict markers <<<<<<< ======= >>>>>>> must all be gone). Only edit the conflicted files. Run the relevant tests.
 Return status "resolved" or "blocked" with a short summary."""
+
+NOT_NEEDED_TAIL = """
+The owning agent claims this task needs NO changes because the repository already satisfies every acceptance
+criterion. Their evidence: {claim}
+Verify independently against the current checkout (read the files, run the relevant tests). Do not modify code.
+APPROVED = the claim is true for every criterion. REJECTED = something is missing; list exactly what in issues."""

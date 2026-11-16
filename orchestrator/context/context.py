@@ -98,6 +98,9 @@ class ContextBuilder:
         if deps:
             parts += ["", "## Completed upstream work (summaries)"] + deps
         parts += ["", "## You may write ONLY these paths (anything else is auto-reverted and rejected)"] + [f"- {g}" for g in write_globs]
+        if write_globs:
+            parts.append("- EXCEPT orchestrator-written files: HISTORY.md, BOARD.md, LESSONS.md in department folders, "
+                         "tasks/, vision-board/, quality/defects/, quality/traceability.md, knowledge-base MEMORY.md")
         docs = self.relevant_docs(task, root)
         if docs:
             parts += ["", "## Relevant documents (Read the full file when needed)"]
