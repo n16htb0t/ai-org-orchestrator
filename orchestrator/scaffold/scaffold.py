@@ -76,12 +76,32 @@ orch dashboard              # http://127.0.0.1:8765
 """
 
 
+def copy_default_skills(dest: Path) -> list[str]:
+    """Copy the bundled skills (orchestrator/config/skills/*) into <org>/orchestration/skills/.
+    Existing entries are left untouched so a project's own edits survive a re-init."""
+    src, out, copied = PKG_CONFIG / "skills", dest / "orchestration" / "skills", []
+    if not src.is_dir():
+        return copied
+    out.mkdir(parents=True, exist_ok=True)
+    for item in sorted(src.iterdir()):
+        target = out / item.name
+        if target.exists() or item.name == "__pycache__":
+            continue
+        if item.is_dir():
+            shutil.copytree(item, target)
+        else:
+            shutil.copy2(item, target)
+        copied.append(item.name)
+    return copied
+
+
 def scaffold(dest: Path, plan: Path, name: str) -> Registry:
     dest.mkdir(parents=True, exist_ok=True)
     (dest / "orchestration").mkdir(exist_ok=True)
     for f in ("departments.toml", "policy.toml"):
         if not (dest / "orchestration" / f).exists():
             shutil.copy(PKG_CONFIG / f, dest / "orchestration" / f)
+    copy_default_skills(dest)
     import tomllib
     src = tomllib.loads((dest / "orchestration" / "policy.toml").read_text())["project"]["source_root"]
     reg = Registry.load(dest / "orchestration" / "departments.toml", src=src)
