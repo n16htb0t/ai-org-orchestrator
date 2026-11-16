@@ -68,6 +68,25 @@ min_risk = "low"
 tools = ["Read", "Write", "Edit", "Glob", "Grep", "WebSearch", "WebFetch"]
 
 [[department]]
+id = "competitive-intelligence"
+name = "Competitive Intelligence and Open-Source Scouting"
+lead = { id = "ci-director", title = "Competitive Intelligence Director" }
+specialists = [
+  { id = "github-scout", title = "GitHub Scout", focus = "find similar open-source projects on GitHub: stars, activity, features, architecture" },
+  { id = "market-scout", title = "Market and Product Scout", focus = "commercial competitors and SaaS alternatives, their feature sets and pricing" },
+  { id = "feature-gap-analyst", title = "Feature Gap Analyst", focus = "compare competitor features against our requirements; rank gaps by user value" },
+  { id = "oss-reuse-analyst", title = "Open-Source Reuse Analyst", focus = "libraries/components we can reuse instead of building; maturity and maintenance" },
+  { id = "license-analyst", title = "License Compliance Analyst", focus = "license compatibility (MIT/Apache/BSD ok; GPL/AGPL/SSPL flagged)" },
+]
+write = ["departments/competitive-intelligence/**", "shared/knowledge-base/competitors/**"]
+tier = "standard"
+budget_usd = 15
+min_risk = "low"
+tools = ["Read", "Write", "Edit", "Glob", "Grep", "WebSearch", "WebFetch", "Bash"]
+# read-only GitHub CLI commands only (no gh api: it can mutate your account)
+bash_extra = ["gh search repos", "gh search code", "gh repo view", "gh release list"]
+
+[[department]]
 id = "architecture"
 name = "Software Architecture"
 lead = { id = "chief-architect", title = "Chief Software Architect" }

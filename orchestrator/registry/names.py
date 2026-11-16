@@ -14,8 +14,13 @@ Anouk Boris Carys Dov Enzo Flora Greta Henrik Iris Joaquin Kalani Liv Malik Nell
 
 
 def assign_names(agent_ids: list[str], overrides: dict[str, str]) -> dict[str, str]:
-    taken = set(overrides.values())
-    out = dict(overrides)
+    # if a remembered name now collides with an explicit override, the remembered one is dropped and reassigned
+    out: dict[str, str] = {}
+    taken: set[str] = set()
+    for aid, n in overrides.items():
+        if n not in taken:
+            out[aid] = n
+            taken.add(n)
     for aid in sorted(agent_ids):
         if aid in out:
             continue

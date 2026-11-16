@@ -14,7 +14,7 @@ PM = PermissionManager(REG)
 
 
 def test_registry_complete():
-    assert len(REG.departments) == 18
+    assert len(REG.departments) == 19
     for d in ("product", "research", "architecture", "ux-design", "backend", "frontend", "api", "ai-engineering",
               "data-engineering", "merger-integration", "qa", "reviewer", "security", "devops", "sre",
               "documentation", "maintenance", "project-management"):

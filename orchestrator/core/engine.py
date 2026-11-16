@@ -43,8 +43,13 @@ class Orchestrator:
         self.policy = policy or load_policy(self.repo)
         proj = self.policy["project"]
         reg_path = self.repo / "orchestration" / "departments.toml"
-        self.registry = Registry.load(reg_path if reg_path.exists() else None, src=proj["source_root"])
         self.store = Store(self.repo / ".orch" / "state.db")
+        # Names are assigned once and persisted, so adding departments never renames existing agents.
+        known = json.loads(self.store.kv_get("agent_names") or "{}")
+        self.registry = Registry.load(reg_path if reg_path.exists() else None, src=proj["source_root"], names=known)
+        names = {a.id: a.name for a in self.registry.agents.values()}
+        if names != known:
+            self.store.kv_set("agent_names", json.dumps({**known, **names}))
         self.git = Git(self.repo, proj["main_branch"], proj["integration_branch"])
         self.perm = PermissionManager(self.registry)
         self.router = ModelRouter(self.policy)
@@ -125,7 +130,7 @@ class Orchestrator:
         call = AgentCall(agent_id=agent.id, department=dept.id,
                          system_prompt=prompts.system_prompt(agent, dept, self.project_name), prompt=prompt, cwd=cwd,
                          model=route.model, fallback_model=route.fallback, schema=schema, tools=tools or dept.tools,
-                         bash_allow=self.policy.get("agent_bash_allow", {}).get("commands", []),
+                         bash_allow=self.policy.get("agent_bash_allow", {}).get("commands", []) + dept.bash_extra,
                          budget_usd=route.budget_usd, timeout_sec=int(self.ex["agent_timeout_sec"]),
                          purpose=purpose, task_id=task.id, log_path=log_path, sandbox_rw=self.sandbox_rw)
         ctx_docs = prompt.count("\n### ")
@@ -342,7 +347,11 @@ class Orchestrator:
                                  "It was reset to the latest integration; redo the change on top of it.")
         agent = self.registry.pick_agent(d.id, task.agent, f"{task.title} {task.description}")
         task.agent = agent.id
-        tail = prompts.DISCOVERY_TAIL if task.kind == "discovery" else prompts.WORK_TAIL
+        if task.kind == "scout":
+            existing = "; ".join(p["title"] for p in self.store.q("SELECT title FROM proposals ORDER BY ts DESC LIMIT 60")) or "none"
+            tail = prompts.SCOUT_TAIL.format(max_props=self.policy.get("scout", {}).get("max_proposals", 8), existing=existing)
+        else:
+            tail = prompts.DISCOVERY_TAIL if task.kind == "discovery" else prompts.WORK_TAIL
         prompt = self.ctx.build(task, wt, d.write) + "\n" + tail
         res = self.call_agent(task, agent, d, "work", prompt, schemas.WORK, wt)
         if not res.ok:
@@ -525,6 +534,13 @@ class Orchestrator:
             self.board.sync()
         return self.summary()
 
+    def run_task(self, task_id: str) -> None:
+        """Execute exactly one task (and its gates/integration) now."""
+        self.recover()
+        t = self.store.get_task(task_id)
+        if t and t.status in ("backlog", "assigned"):
+            self.execute(t)
+
     # ------------------------------------------------------- human review
     def milestone_state(self, m: str) -> dict:
         ts = [t for t in self.store.tasks(milestone=m) if t.kind in ("work", "discovery")]
@@ -654,6 +670,21 @@ class Orchestrator:
         with self.merge_lock:
             self.board.sync()
         return created
+
+    # ------------------------------------------------------------- scouting
+    def scout(self, label: str | None = None) -> Task | None:
+        """Competitive-intelligence / open-source scan. Findings land on the Vision Board as proposals for the human."""
+        if "competitive-intelligence" not in self.registry.departments:
+            raise RuntimeError("competitive-intelligence department not configured in orchestration/departments.toml")
+        label = label or time.strftime("%Y-%m-%d")
+        return self.create_task(title=f"Competitive and open-source scan ({label})", department="competitive-intelligence",
+                                kind="scout", agent="ci-director", stage="research", risk="low", complexity=3, priority=5,
+                                description="Find competitors and similar open-source projects (GitHub and other sources), "
+                                            "the features they have that we lack, and components we can reuse.",
+                                acceptance=["LANDSCAPE.md lists relevant competitors/OSS projects with URLs, stars, license and activity",
+                                            "GAPS.md ranks missing features with evidence URLs",
+                                            "Each proposal cites sources and states license risk",
+                                            "Nothing out of scope (PROJECT_SCOPE.md) is proposed"])
 
     # ------------------------------------------------------------- proposals
     def decide_proposal(self, pid: str, accept: bool, by: str, note: str = "", department: str | None = None) -> dict:

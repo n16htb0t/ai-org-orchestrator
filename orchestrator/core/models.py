@@ -21,7 +21,7 @@ STATUSES = (
 )
 TERMINAL = {"completed", "failed", "cancelled"}
 RISKS = ("low", "medium", "high", "critical")
-KINDS = ("work", "decompose", "discovery", "plan")
+KINDS = ("work", "decompose", "discovery", "plan", "scout")
 STAGES = (
     "discovery", "requirements", "research", "architecture", "design", "development",
     "qa", "integration", "review", "release", "monitoring", "maintenance",

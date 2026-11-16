@@ -38,6 +38,7 @@ class Department:
     min_risk: str = "low"
     tools: list[str] = field(default_factory=list)
     gate_role: str | None = None
+    bash_extra: list[str] = field(default_factory=list)
 
     @property
     def agents(self) -> list[Agent]:
@@ -62,7 +63,8 @@ class Registry:
                 self.agents[a.id] = a
 
     @classmethod
-    def load(cls, path: str | Path | None = None, src: str = "project-source") -> "Registry":
+    def load(cls, path: str | Path | None = None, src: str = "project-source",
+             names: dict[str, str] | None = None) -> "Registry":
         path = Path(path) if path else PKG_CONFIG / "departments.toml"
         data = tomllib.loads(path.read_text())
         depts = []
@@ -81,11 +83,11 @@ class Registry:
                     write=expand(raw.get("write", [])), exclude=expand(raw.get("exclude", [])),
                     tier=raw.get("tier", "standard"), budget_usd=float(raw.get("budget_usd", 20)),
                     min_risk=raw.get("min_risk", "low"), tools=raw.get("tools", ["Read", "Glob", "Grep"]),
-                    gate_role=raw.get("gate_role"),
+                    gate_role=raw.get("gate_role"), bash_extra=raw.get("bash_extra", []),
                 ))
             except KeyError as e:
                 raise ConfigError(f"department config missing {e}: {raw.get('id')}") from e
-        return cls(depts, overrides)
+        return cls(depts, {**(names or {}), **overrides})   # explicit config names win over remembered ones
 
     def dept(self, did: str) -> Department:
         if did not in self.departments:

@@ -13,6 +13,11 @@ title = "Project Owner & Main Reviewer"
 review_level = "critical"         # tasks at/above this effective risk wait for your review: low|medium|high|critical
 milestone_signoff = true          # each finished milestone waits for your sign-off before the next one starts
 
+# Competitive-intelligence scans (department: competitive-intelligence).
+[scout]
+after_milestone_signoff = true    # rescan the landscape each time you sign off a milestone
+max_proposals = 8
+
 [execution]
 max_parallel = 3              # concurrent agent runs
 max_attempts = 3              # owner attempts per task before escalation

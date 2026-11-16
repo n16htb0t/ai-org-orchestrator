@@ -129,6 +129,8 @@ def cmd_build(args) -> int:
                       f"Review it, then: orch approve {aid[0]['id'] if aid else '<id>'}   or   "
                       f"orch changes {aid[0]['id'] if aid else '<id>'} --note '...'")
                 return 1
+            if o.policy.get("scout", {}).get("after_milestone_signoff", True) and "competitive-intelligence" in o.registry.departments:
+                o.scout(label=f"after {prev}")
         prev = m
         print(f"=== milestone {m} ===")
         o.plan([m])
@@ -254,6 +256,21 @@ def cmd_task(args) -> int:
     return 0
 
 
+def cmd_scout(args) -> int:
+    o = _orch(args)
+    t = o.scout(args.label)
+    if not t:
+        print("a scan with this label already exists"); return 1
+    print(f"scout task {t.id} ({o.registry.display(t.agent)})")
+    if args.now:
+        o.run(milestone=None, max_tasks=None) if args.all else o.run_task(t.id)
+        t = o.store.get_task(t.id)
+        print(f"{t.id} -> {t.status}")
+        for p in o.store.q("SELECT id, title FROM proposals WHERE task_id=?", (t.id,)):
+            print(f"  {p['id']} {p['title']}")
+    return 0
+
+
 def cmd_proposal(args) -> int:
     o = _orch(args)
     if args.action == "list":
@@ -309,6 +326,9 @@ def main(argv=None) -> int:
     p.add_argument("id", nargs="?"); p.add_argument("--title"); p.add_argument("--department"); p.add_argument("--description")
     p.add_argument("--milestone"); p.add_argument("--risk", default="medium"); p.add_argument("--acceptance", action="append")
     p.set_defaults(f=cmd_task)
+    p = sub.add_parser("scout", help="competitive-intelligence / open-source scan -> Vision Board proposals")
+    p.add_argument("--label"); p.add_argument("--now", action="store_true", help="run the scan immediately")
+    p.add_argument("--all", action="store_true", help="with --now: also run other ready tasks"); p.set_defaults(f=cmd_scout)
     p = sub.add_parser("proposal", help="Vision Board proposals: list / accept / reject")
     p.add_argument("action", choices=["list", "accept", "reject"]); p.add_argument("id", nargs="?")
     p.add_argument("--status"); p.add_argument("--department"); p.add_argument("--note"); p.set_defaults(f=cmd_proposal)
