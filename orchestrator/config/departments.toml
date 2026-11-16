@@ -9,6 +9,8 @@
 #   budget_usd     department spend ceiling (notional list price)
 #   min_risk       risk floor for tasks owned by this department
 #   tools          Claude Code tools its agents may use
+#   skills         optional: skill names (orchestration/skills/<name>/SKILL.md) its agents see;
+#                  specialists may list extra `skills` of their own
 #   gate_role      optional: qa | review | security (department acts as that quality gate)
 #
 # `{src}` expands to the project's source root (policy.toml: project.source_root).
@@ -26,6 +28,7 @@ tier = "strong"
 budget_usd = 30
 min_risk = "low"
 tools = ["Read", "Write", "Edit", "Glob", "Grep"]
+skills = ["writing-plans"]
 
 [[department]]
 id = "product"
@@ -47,6 +50,7 @@ tier = "standard"
 budget_usd = 25
 min_risk = "low"
 tools = ["Read", "Write", "Edit", "Glob", "Grep"]
+skills = ["brainstorming"]
 
 [[department]]
 id = "research"
@@ -126,6 +130,7 @@ tier = "standard"
 budget_usd = 15
 min_risk = "low"
 tools = ["Read", "Write", "Edit", "Glob", "Grep"]
+skills = ["impeccable"]
 
 [[department]]
 id = "backend"
@@ -148,6 +153,7 @@ tier = "standard"
 budget_usd = 60
 min_risk = "medium"
 tools = ["Read", "Write", "Edit", "Glob", "Grep", "Bash"]
+skills = ["test-driven-development", "systematic-debugging", "verification-before-completion", "receiving-code-review", "ponytail"]
 
 [[department]]
 id = "frontend"
@@ -170,6 +176,7 @@ tier = "standard"
 budget_usd = 45
 min_risk = "medium"
 tools = ["Read", "Write", "Edit", "Glob", "Grep", "Bash"]
+skills = ["test-driven-development", "systematic-debugging", "verification-before-completion", "receiving-code-review", "impeccable", "ponytail"]
 
 [[department]]
 id = "api"
@@ -191,6 +198,7 @@ tier = "standard"
 budget_usd = 25
 min_risk = "medium"
 tools = ["Read", "Write", "Edit", "Glob", "Grep", "Bash"]
+skills = ["test-driven-development", "systematic-debugging", "verification-before-completion", "receiving-code-review", "ponytail"]
 
 [[department]]
 id = "ai-engineering"
@@ -212,6 +220,7 @@ tier = "standard"
 budget_usd = 40
 min_risk = "medium"
 tools = ["Read", "Write", "Edit", "Glob", "Grep", "Bash"]
+skills = ["test-driven-development", "systematic-debugging", "verification-before-completion", "receiving-code-review", "ponytail"]
 
 [[department]]
 id = "data-engineering"
@@ -232,6 +241,7 @@ tier = "standard"
 budget_usd = 25
 min_risk = "medium"
 tools = ["Read", "Write", "Edit", "Glob", "Grep", "Bash"]
+skills = ["test-driven-development", "systematic-debugging", "verification-before-completion", "receiving-code-review", "ponytail"]
 
 [[department]]
 id = "merger-integration"
@@ -254,6 +264,7 @@ tier = "standard"
 budget_usd = 20
 min_risk = "medium"
 tools = ["Read", "Write", "Edit", "Glob", "Grep", "Bash"]
+skills = ["test-driven-development", "systematic-debugging", "verification-before-completion", "receiving-code-review", "ponytail"]
 
 [[department]]
 id = "qa"
@@ -297,6 +308,7 @@ tier = "standard"
 budget_usd = 45
 min_risk = "low"
 tools = ["Read", "Write", "Edit", "Glob", "Grep", "Bash"]
+skills = ["systematic-debugging", "verification-before-completion", "ponytail-review"]
 
 [[department]]
 id = "reviewer"
@@ -318,6 +330,7 @@ tier = "strong"
 budget_usd = 40
 min_risk = "low"
 tools = ["Read", "Write", "Glob", "Grep", "Bash"]
+skills = ["requesting-code-review", "ponytail-review"]
 
 [[department]]
 id = "security"
@@ -360,6 +373,7 @@ tier = "standard"
 budget_usd = 25
 min_risk = "high"
 tools = ["Read", "Write", "Edit", "Glob", "Grep", "Bash"]
+skills = ["test-driven-development", "systematic-debugging", "verification-before-completion", "receiving-code-review", "ponytail"]
 
 [[department]]
 id = "sre"
@@ -419,3 +433,4 @@ tier = "cheap"
 budget_usd = 10
 min_risk = "low"
 tools = ["Read", "Write", "Edit", "Glob", "Grep", "Bash"]
+skills = ["ponytail"]
