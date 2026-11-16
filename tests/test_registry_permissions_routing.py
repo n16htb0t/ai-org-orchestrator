@@ -49,6 +49,8 @@ def test_department_isolation():
         assert not PM.can_write(dept, "orchestration/policy.toml")
         assert not PM.can_write(dept, "vision-board/DECISIONS.md")
         assert not PM.can_write(dept, ".github/workflows/orch-policy.yml")
+        assert not PM.can_write(dept, f"departments/{dept}/HISTORY.md")
+        assert not PM.can_write(dept, f"departments/{dept}/BOARD.md")
     assert PM.violations("backend", ["project-source/backend/a.py", "README.md"]) == ["README.md"]
 
 
@@ -62,7 +64,8 @@ def test_routing():
     r = ModelRouter(make_policy())
     assert r.route("cheap", "work", 1).model == "mock-cheap"
     assert r.route("standard", "work", 5).tier == "strong"          # complexity escalation
-    assert r.route("cheap", "work", 1, "gate_review").tier == "strong"  # kind override
+    assert r.route("cheap", "work", 1, "gate_review").tier == "standard"      # low/medium-risk review
+    assert r.route("cheap", "work", 1, "gate_review_high").tier == "strong"   # high/critical-risk review
     assert r.route("standard", "work", 2).fallback == "mock-cheap"
     assert r.downgrade(r.route("strong", "work", 1)).tier == "standard"
     assert r.assess_complexity("Fix typo in readme", "", []) == 1

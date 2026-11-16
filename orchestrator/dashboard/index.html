@@ -1,204 +1,256 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>AI Org Control</title>
+<title>Org Mission Control</title>
 <style>
-:root{color-scheme:light;--bg:#f4f4f2;--card:#fcfcfb;--ink:#0b0b0b;--mute:#52514e;--faint:#8a8984;--line:#e4e3df;--grid:#ecebe7;
---s1:#2a78d6;--good:#0ca30c;--warn:#fab219;--serious:#ec835a;--crit:#d03b3b;--neutral:#b5b4ae;--acc:#2a78d6}
-@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;--bg:#111110;--card:#1a1a19;--ink:#f0efec;--mute:#c3c2b7;--faint:#8d8c85;--line:#2c2c2a;--grid:#262624;--s1:#3987e5;--neutral:#5e5d58;--acc:#3987e5}}
-:root[data-theme="dark"]{color-scheme:dark;--bg:#111110;--card:#1a1a19;--ink:#f0efec;--mute:#c3c2b7;--faint:#8d8c85;--line:#2c2c2a;--grid:#262624;--s1:#3987e5;--neutral:#5e5d58;--acc:#3987e5}
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 system-ui,-apple-system,Segoe UI,sans-serif}
-header{display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding:12px 16px;border-bottom:1px solid var(--line);background:var(--card);position:sticky;top:0;z-index:5}
-h1{font-size:16px;margin:0}nav{display:flex;flex-wrap:wrap;gap:4px}nav button{border:1px solid var(--line);background:none;color:var(--ink);padding:5px 10px;border-radius:6px;cursor:pointer;font:inherit;font-size:13px}
-.toolbar button{border:1px solid var(--line);background:var(--card);color:var(--ink);padding:4px 10px;border-radius:6px;cursor:pointer;font:inherit;font-size:13px}
-nav button.on{background:var(--acc);border-color:var(--acc);color:#fff}main{padding:16px;max-width:1360px;margin:auto}
-.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;margin-bottom:14px}
-.charts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,520px),1fr));gap:12px}
-.card{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:12px;min-width:0}.k{color:var(--mute);font-size:12px}.v{font-size:22px;font-weight:600;font-variant-numeric:tabular-nums}
-table{width:100%;border-collapse:collapse;background:var(--card);border:1px solid var(--line);border-radius:8px;overflow:hidden;margin-bottom:14px}
-th,td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--line);vertical-align:top;font-size:13px}th{color:var(--mute);font-weight:500}
-.wrap{overflow-x:auto}.pill{display:inline-flex;gap:5px;align-items:center;padding:1px 8px;border-radius:10px;font-size:12px;border:1px solid var(--line);white-space:nowrap}
-.dot{width:8px;height:8px;border-radius:50%;display:inline-block;flex:none}
-h2{font-size:14px;margin:18px 0 8px}h3{font-size:13px;margin:0 0 8px;font-weight:600}.mute{color:var(--mute)}.faint{color:var(--faint)}code{font-size:12px}
-.bar{height:8px;background:var(--grid);border-radius:4px;overflow:hidden}.bar i{display:block;height:100%;background:var(--s1);border-radius:4px}
-details{border-left:1px solid var(--line);margin-left:9px;padding-left:12px}details>summary{cursor:pointer;list-style:none;padding:4px 0;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
-details>summary::-webkit-details-marker{display:none}details>summary::before{content:"▸";color:var(--faint);width:10px;flex:none}details[open]>summary::before{content:"▾"}
-.tree-root>details{border-left:none;margin-left:0;padding-left:0}.leaf{padding:3px 0 3px 22px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
-.nm{font-weight:600}.sub{font-size:12px;color:var(--mute)}.box{background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin:4px 0 8px;font-size:12.5px}
-.box pre{white-space:pre-wrap;margin:4px 0;font-size:12px}.legend{display:flex;flex-wrap:wrap;gap:12px;font-size:12px;color:var(--mute);margin:4px 0 8px}
-.legend span{display:inline-flex;gap:5px;align-items:center}.sw{width:10px;height:10px;border-radius:2px;display:inline-block}
-svg text{fill:var(--mute);font-size:11px}#tip{position:fixed;pointer-events:none;background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:6px;padding:6px 8px;font-size:12px;box-shadow:0 4px 14px rgba(0,0,0,.15);display:none;z-index:20;max-width:320px}
-.feed{max-height:420px;overflow:auto}.feed div{padding:3px 0;border-bottom:1px solid var(--grid);font-size:12.5px;display:flex;gap:8px}
-.feed time{color:var(--faint);font-variant-numeric:tabular-nums;flex:none}.toolbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:10px}
-select,input{font:inherit;font-size:13px;padding:4px 8px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--ink)}
-#dag{overflow:auto;background:var(--card);border:1px solid var(--line);border-radius:8px}#dag g.n{cursor:pointer}#dag g.n:hover rect.bg{stroke:var(--acc)}
-.split{display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:12px}@media (max-width:900px){.split{grid-template-columns:1fr}}
+:root{color-scheme:light;--bg:#f3f3f1;--panel:#fcfcfb;--panel2:#f7f7f5;--ink:#0b0b0b;--mute:#52514e;--faint:#8a8984;--line:#e3e2de;--grid:#ecebe7;
+--s1:#2a78d6;--good:#0ca30c;--warn:#fab219;--serious:#ec835a;--crit:#d03b3b;--neutral:#b5b4ae;--acc:#2a78d6;--accsoft:rgba(42,120,214,.10);--shadow:0 1px 2px rgba(0,0,0,.04),0 6px 20px rgba(0,0,0,.05)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;--bg:#0e0e0d;--panel:#181817;--panel2:#1f1f1d;--ink:#f0efec;--mute:#c3c2b7;--faint:#8d8c85;--line:#2b2b29;--grid:#252523;--s1:#3987e5;--neutral:#5e5d58;--acc:#3987e5;--accsoft:rgba(57,135,229,.14);--shadow:0 1px 2px rgba(0,0,0,.3),0 8px 24px rgba(0,0,0,.25)}}
+:root[data-theme="dark"]{color-scheme:dark;--bg:#0e0e0d;--panel:#181817;--panel2:#1f1f1d;--ink:#f0efec;--mute:#c3c2b7;--faint:#8d8c85;--line:#2b2b29;--grid:#252523;--s1:#3987e5;--neutral:#5e5d58;--acc:#3987e5;--accsoft:rgba(57,135,229,.14);--shadow:0 1px 2px rgba(0,0,0,.3),0 8px 24px rgba(0,0,0,.25)}
+*{box-sizing:border-box}html,body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 Inter,system-ui,-apple-system,Segoe UI,sans-serif}
+.app{display:grid;grid-template-columns:232px minmax(0,1fr);min-height:100vh}
+aside{background:var(--panel);border-right:1px solid var(--line);padding:16px 10px;position:sticky;top:0;height:100vh;overflow:auto}
+.brand{padding:4px 10px 14px;border-bottom:1px solid var(--line);margin-bottom:10px}.brand b{display:block;font-size:15px}.brand span{font-size:12px;color:var(--mute)}
+.nav a{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 10px;border-radius:8px;color:var(--ink);text-decoration:none;cursor:pointer;font-size:13.5px}
+.nav a:hover{background:var(--panel2)}.nav a.on{background:var(--accsoft);color:var(--acc);font-weight:600}
+.nav .grp{font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--faint);padding:12px 10px 4px}
+.count{font-size:11px;padding:0 7px;border-radius:9px;background:var(--panel2);color:var(--mute);font-variant-numeric:tabular-nums;border:1px solid var(--line)}
+.count.live{background:var(--s1);color:#fff;border-color:transparent}
+.top{display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:14px 22px;border-bottom:1px solid var(--line);background:var(--panel);position:sticky;top:0;z-index:5}
+.top h1{font-size:17px;margin:0;margin-right:auto}.content{padding:20px 22px 60px;max-width:1500px}
+.pill{display:inline-flex;gap:6px;align-items:center;padding:2px 9px;border-radius:999px;font-size:12px;border:1px solid var(--line);background:var(--panel);white-space:nowrap;color:var(--ink)}
+.dot{width:8px;height:8px;border-radius:50%;display:inline-block;flex:none}.pulse{animation:p 1.4s ease-in-out infinite}@keyframes p{50%{opacity:.35}}
+@media (prefers-reduced-motion:reduce){.pulse{animation:none}}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin-bottom:18px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px;box-shadow:var(--shadow);min-width:0}
+.k{color:var(--mute);font-size:12px}.v{font-size:24px;font-weight:650;font-variant-numeric:tabular-nums;letter-spacing:-.01em}.sub{font-size:12px;color:var(--mute)}
+.row{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:14px}@media (max-width:1100px){.row{grid-template-columns:1fr}}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,500px),1fr));gap:14px}
+h2{font-size:14px;margin:22px 0 10px;display:flex;align-items:center;gap:8px}h2:first-child{margin-top:0}h3{font-size:13px;margin:0 0 8px}
+.bar{height:6px;background:var(--grid);border-radius:4px;overflow:hidden}.bar i{display:block;height:100%;background:var(--s1);border-radius:4px}
+.agents{display:grid;grid-template-columns:repeat(auto-fill,minmax(330px,1fr));gap:12px}
+.agent{cursor:pointer;transition:border-color .15s}.agent:hover{border-color:var(--acc)}.agent .hd{display:flex;gap:8px;align-items:center;margin-bottom:4px}
+.agent .t{font-size:12.5px;color:var(--mute);margin-bottom:8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.steps{font:12px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:6px 8px;max-height:150px;overflow:hidden}
+.step{display:flex;gap:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.step b{flex:none;font-weight:600;min-width:38px}
+.step.say b{color:var(--s1)}.step.tool b{color:var(--good)}.step.err b{color:var(--crit)}.step.out{color:var(--faint)}.step.end b{color:var(--serious)}
+table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:7px 9px;border-bottom:1px solid var(--line);vertical-align:top;font-size:13px}th{color:var(--mute);font-weight:500;font-size:12px}
+tr.click{cursor:pointer}tr.click:hover td{background:var(--panel2)}.wrap{overflow-x:auto}.tablecard{padding:0;overflow:hidden}
+code,.mono{font:12px ui-monospace,SFMono-Regular,Menlo,monospace}.mute{color:var(--mute)}.faint{color:var(--faint)}
+button.b{border:1px solid var(--line);background:var(--panel);color:var(--ink);padding:5px 11px;border-radius:7px;cursor:pointer;font:inherit;font-size:12.5px}
+button.b:hover{border-color:var(--acc)}button.ok{background:var(--good);border-color:var(--good);color:#fff}button.no{color:var(--crit)}button.pri{background:var(--acc);border-color:var(--acc);color:#fff}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}.seg button{border:0;background:var(--panel);color:var(--ink);padding:5px 12px;cursor:pointer;font:inherit;font-size:12.5px}.seg button.on{background:var(--acc);color:#fff}
+.toolbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:12px}input,select{font:inherit;font-size:13px;padding:5px 9px;border:1px solid var(--line);border-radius:7px;background:var(--panel);color:var(--ink)}
+.legend{display:flex;flex-wrap:wrap;gap:12px;font-size:12px;color:var(--mute)}.legend span{display:inline-flex;gap:5px;align-items:center}.sw{width:10px;height:10px;border-radius:3px;display:inline-block}
+details{border-left:1px solid var(--line);margin-left:9px;padding-left:12px}details>summary{cursor:pointer;list-style:none;padding:5px 0;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+details>summary::-webkit-details-marker{display:none}details>summary::before{content:"›";color:var(--faint);width:10px;flex:none;transition:transform .15s;display:inline-block}details[open]>summary::before{transform:rotate(90deg)}
+.tree>details{border-left:none;margin-left:0;padding-left:0}.leaf{padding:3px 0 3px 22px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}.nm{font-weight:600}
+.feed{max-height:460px;overflow:auto}.feed .ev{display:flex;gap:8px;padding:5px 0;border-bottom:1px solid var(--grid);font-size:12.5px;align-items:baseline}.feed time{color:var(--faint);flex:none;font-variant-numeric:tabular-nums}
+.depts{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:12px}.dept{cursor:pointer}.dept:hover{border-color:var(--acc)}
+.md h1,.md h2,.md h3{font-size:14px;margin:14px 0 6px}.md table{margin:6px 0 10px}.md ul{margin:4px 0;padding-left:18px}.md p{margin:4px 0}
+#drawer{position:fixed;top:0;right:0;height:100vh;width:min(720px,100vw);background:var(--panel);border-left:1px solid var(--line);box-shadow:-10px 0 30px rgba(0,0,0,.18);transform:translateX(105%);transition:transform .2s;z-index:30;display:flex;flex-direction:column}
+#drawer.open{transform:none}#drawer .dh{display:flex;align-items:center;gap:8px;padding:14px 16px;border-bottom:1px solid var(--line)}#drawer .db{overflow:auto;padding:16px;flex:1}
+.box{background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:9px 11px;margin:6px 0 10px;font-size:12.5px}.box pre{white-space:pre-wrap;margin:4px 0;font-size:12px}
+svg text{fill:var(--mute);font-size:11px}#tip{position:fixed;pointer-events:none;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:7px 9px;font-size:12px;box-shadow:var(--shadow);display:none;z-index:40;max-width:340px}
+#dag{overflow:auto;background:var(--panel);border:1px solid var(--line);border-radius:12px}#dag g.n{cursor:pointer}#dag g.n:hover rect.bg{stroke:var(--acc)}
+.ring{--p:0;width:54px;height:54px;border-radius:50%;background:conic-gradient(var(--s1) calc(var(--p)*1%),var(--grid) 0);display:grid;place-items:center;flex:none}.ring i{width:42px;height:42px;border-radius:50%;background:var(--panel);display:grid;place-items:center;font-style:normal;font-size:12px;font-weight:650}
+.flex{display:flex;gap:12px;align-items:center}.empty{padding:22px;text-align:center;color:var(--mute)}
+@media (max-width:820px){.app{grid-template-columns:1fr}aside{position:static;height:auto;display:none}aside.show{display:block}.menu{display:inline-flex!important}}
+.menu{display:none}
 </style></head><body>
-<header><h1 id="title">AI Organization</h1><span id="health" class="pill"></span><nav id="nav"></nav><span class="faint" id="ts"></span></header>
-<main id="main"></main><div id="tip"></div>
+<div class="app"><aside id="side"><div class="brand"><b id="pname">AI Organization</b><span>Mission control</span></div><div class="nav" id="nav"></div></aside>
+<div><div class="top"><button class="b menu" onclick="document.getElementById('side').classList.toggle('show')">Menu</button><h1 id="title">Mission Control</h1><span id="health" class="pill"></span><span id="spend" class="pill"></span><span class="faint" id="ts" style="font-size:12px"></span></div>
+<div class="content" id="main"></div></div></div>
+<div id="drawer"><div class="dh"><b id="dtitle" style="margin-right:auto"></b><button class="b" onclick="closeDrawer()">Close</button></div><div class="db" id="dbody"></div></div><div id="tip"></div>
 <script>
-const tabs=["Overview","Graphs","Org Tree","Task Tree","Dependency Graph","Departments","QA","Agents","Integration","Cost","Vision Board"];
-let tab="Overview",S=null,T=[],ORG=null,TS=null,EV=[],open=new Set(),detail={},dagMs="",dagSel=null,query="";
-try{tab=localStorage.getItem("tab")||tab;open=new Set(JSON.parse(localStorage.getItem("open")||"[]"))}catch(e){}
-const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
-const css=v=>getComputedStyle(document.documentElement).getPropertyValue(v).trim();
-// task-state encoding: status palette + neutral; always paired with a text label
+const TOKEN="__ORCH_TOKEN__";
+const VIEWS=[["Operate",[["mission","Mission Control"],["departments","Departments"],["org","Org Tree"],["tasks","Tasks"],["logs","Agent Logs"]]],["Quality",[["qa","QA & Gates"],["vision","Vision Board"]]],["Insight",[["analytics","Analytics"],["tokens","Tokens & Context"]]]];
+let view="mission",S=null,T=[],ORG=null,TS=null,EV=[],RUNS=[],ALLRUNS=[],CTX=null,PROPS=[],open=new Set(),detail={},taskMode="tree",dagMs="",query="",dept=null,deptTab="agents",drawer=null,logFilter="";
+try{view=localStorage.getItem("view")||view;open=new Set(JSON.parse(localStorage.getItem("open")||"[]"));taskMode=localStorage.getItem("taskMode")||taskMode}catch(e){}
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const STATE={completed:["Completed","--good"],active:["Working","--s1"],queued:["Queued","--neutral"],blocked:["Blocked","--warn"],failed:["Failed","--crit"]};
 const stateOf=s=>s=="completed"?"completed":["in_progress","review","delegated"].includes(s)?"active":["backlog","assigned","rejected"].includes(s)?"queued":s=="blocked"?"blocked":s=="failed"?"failed":"queued";
-const badge=s=>{const k=stateOf(s);return `<span class="pill"><i class="dot" style="background:var(${STATE[k][1]})"></i>${esc(s.replace("_"," "))}</span>`};
+const badge=s=>{const k=stateOf(s);return `<span class="pill"><i class="dot ${k=="active"?"pulse":""}" style="background:var(${STATE[k][1]})"></i>${esc(String(s).replace("_"," "))}</span>`};
 const GATE={pass:["Pass","--good"],changes:["Pass with changes","--serious"],fail:["Fail / reject","--crit"],other:["Skipped / pending","--neutral"]};
 const gateOf=d=>["PASS","APPROVED"].includes(d)?"pass":d=="APPROVED_WITH_CHANGES"?"changes":["FAIL","REJECTED","ERROR"].includes(d)?"fail":"other";
-const card=(k,v,sub="")=>`<div class="card"><div class="k">${esc(k)}</div><div class="v">${esc(v)}</div>${sub?`<div class="sub">${sub}</div>`:""}</div>`;
-const tbl=(cols,rows)=>`<div class="wrap"><table><tr>${cols.map(c=>`<th>${esc(c[0])}</th>`).join("")}</tr>${rows.map(r=>`<tr>${cols.map(c=>`<td>${c[1](r)}</td>`).join("")}</tr>`).join("")||`<tr><td colspan=${cols.length} class=mute>none</td></tr>`}</table></div>`;
-const bar=p=>`<div class="bar"><i style="width:${p}%"></i></div>`;
-const money=v=>"$"+(v||0).toFixed(v>=10?2:3);const num=v=>(v||0).toLocaleString();
-const hm=t=>new Date(t*1000).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"});
+const gbadge=d=>`<span class="pill"><i class="dot" style="background:var(${GATE[gateOf(d)][1]})"></i>${esc(d)}</span>`;
+const money=v=>"$"+(+v||0).toFixed((+v||0)>=10?2:3);const num=v=>(+v||0).toLocaleString();
+const hm=t=>t?new Date(t*1000).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"}):"";
+const ago=t=>{const s=Math.max(0,Date.now()/1000-t);return s<60?Math.round(s)+"s":s<3600?Math.floor(s/60)+"m "+Math.round(s%60)+"s":Math.floor(s/3600)+"h "+Math.round(s%3600/60)+"m"};
+const bar=p=>`<div class="bar"><i style="width:${Math.max(0,Math.min(100,p))}%"></i></div>`;
 const legend=m=>`<div class="legend">${Object.values(m).map(([l,c])=>`<span><i class="sw" style="background:var(${c})"></i>${esc(l)}</span>`).join("")}</div>`;
+const kpi=(k,v,sub="")=>`<div class="card"><div class="k">${esc(k)}</div><div class="v">${v}</div>${sub?`<div class="sub">${sub}</div>`:""}</div>`;
+const tbl=(cols,rows,click)=>`<div class="card tablecard"><div class="wrap"><table><tr>${cols.map(c=>`<th>${esc(c[0])}</th>`).join("")}</tr>${rows.map((r,i)=>`<tr ${click?`class="click" onclick="${click(r,i)}"`:""}>${cols.map(c=>`<td>${c[1](r)}</td>`).join("")}</tr>`).join("")||`<tr><td colspan=${cols.length} class="empty">Nothing here yet</td></tr>`}</table></div></div>`;
+const tid=id=>`<code style="cursor:pointer;color:var(--acc)" onclick="event.stopPropagation();openTask('${esc(id)}')">${esc(id)}</code>`;
 const tip=document.getElementById("tip");
-function showTip(e,html){tip.innerHTML=html;tip.style.display="block";const x=Math.min(e.clientX+14,innerWidth-tip.offsetWidth-8),y=Math.min(e.clientY+14,innerHeight-tip.offsetHeight-8);tip.style.left=x+"px";tip.style.top=y+"px"}
+function showTip(e,h){tip.innerHTML=h;tip.style.display="block";tip.style.left=Math.min(e.clientX+14,innerWidth-tip.offsetWidth-8)+"px";tip.style.top=Math.min(e.clientY+14,innerHeight-tip.offsetHeight-8)+"px"}
 function hideTip(){tip.style.display="none"}
-function nav(){document.getElementById("nav").innerHTML=tabs.map(t=>`<button class="${t==tab?"on":""}" onclick="go('${t}')">${t}</button>`).join("")}
-function go(t){tab=t;try{localStorage.setItem("tab",t)}catch(e){}nav();render()}
-function remember(){try{localStorage.setItem("open",JSON.stringify([...open]))}catch(e){}}
-document.addEventListener("toggle",e=>{const d=e.target;if(!d.dataset||!d.dataset.k)return;if(d.open){open.add(d.dataset.k);if(d.dataset.task)loadDetail(d.dataset.task)}else open.delete(d.dataset.k);remember()},true);
-const det=(k,summary,body,extra="")=>`<details data-k="${esc(k)}" ${extra} ${open.has(k)?"open":""}><summary>${summary}</summary>${body}</details>`;
+function remember(){try{localStorage.setItem("open",JSON.stringify([...open]));localStorage.setItem("taskMode",taskMode)}catch(e){}}
+document.addEventListener("toggle",e=>{const d=e.target;if(!d.dataset||!d.dataset.k)return;d.open?open.add(d.dataset.k):open.delete(d.dataset.k);if(d.open&&d.dataset.task)loadDetail(d.dataset.task);remember()},true);
+const det=(k,s,b,x="")=>`<details data-k="${esc(k)}" ${x} ${open.has(k)?"open":""}><summary>${s}</summary>${b}</details>`;
+async function post(url,body){const r=await fetch(url,{method:"POST",headers:{"Content-Type":"application/json","X-Orch-Token":TOKEN},body:JSON.stringify(body)});const j=await r.json();if(!r.ok)alert(j.error||"failed");await load();return j}
+function approve(id,ok){if(!ok&&!confirm("Reject "+id+"?"))return;post("/api/approve",{id,approve:ok})}
+function decideProp(id,ok){const d=document.getElementById("pd-"+id);post("/api/proposal",{id,accept:ok,department:d?d.value:null})}
+function md(src){if(!src)return `<p class="mute">Not written yet (appears after the next orchestrator sync).</p>`;const L=src.split("\n");let h="",i=0;
+ const inl=s=>esc(s).replace(/\*\*(.+?)\*\*/g,"<b>$1</b>").replace(/`([^`]+)`/g,"<code>$1</code>");
+ while(i<L.length){const l=L[i];if(/^#{1,3} /.test(l)){h+=`<h3>${inl(l.replace(/^#+ /,""))}</h3>`;i++}
+  else if(l.startsWith("|")){const rows=[];while(i<L.length&&L[i].startsWith("|")){if(!/^\|[-| ]+\|$/.test(L[i]))rows.push(L[i].slice(1,-1).split(/(?<!\\)\|/).map(c=>c.trim().replace(/\\\|/g,"|")));i++}
+   h+=`<div class="wrap"><table><tr>${rows[0].map(c=>`<th>${inl(c)}</th>`).join("")}</tr>${rows.slice(1).map(r=>`<tr>${r.map(c=>`<td>${inl(c)}</td>`).join("")}</tr>`).join("")}</table></div>`}
+  else if(/^- /.test(l)){h+="<ul>";while(i<L.length&&/^- /.test(L[i])){h+=`<li>${inl(L[i].slice(2))}</li>`;i++}h+="</ul>"}
+  else{if(l.trim())h+=`<p>${inl(l)}</p>`;i++}}return `<div class="md">${h}</div>`}
 
-// ---------- charts (inline SVG, hover layer) ----------
-function lineChart(id,pts,{title,yfmt=v=>v,label}){
- const W=560,H=210,L=52,R=14,Tp=12,B=26,w=W-L-R,h=H-Tp-B;
- if(pts.length<2)return `<div class="card"><h3>${esc(title)}</h3><p class="mute">Not enough data yet.</p></div>`;
- const x0=pts[0].x,x1=pts[pts.length-1].x||x0+1,ymax=Math.max(...pts.map(p=>p.y))*1.1||1;
- const X=x=>L+(x-x0)/((x1-x0)||1)*w,Y=y=>Tp+h-y/ymax*h;
- let d="";pts.forEach((p,i)=>{d+=(i?` H${X(p.x).toFixed(1)} V${Y(p.y).toFixed(1)}`:`M${X(p.x).toFixed(1)} ${Y(p.y).toFixed(1)}`)});
- const ticks=[0,.25,.5,.75,1].map(f=>ymax*f/1.1);
- const xt=[0,.5,1].map(f=>x0+(x1-x0)*f);
- window["_pts_"+id]={pts,X,Y,yfmt,label};
- return `<div class="card"><h3>${esc(title)}</h3><svg id="${id}" viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="${esc(title)}" onmousemove="lineHover(event,'${id}')" onmouseleave="lineLeave('${id}')">
- ${ticks.map(t=>`<line x1="${L}" x2="${W-R}" y1="${Y(t)}" y2="${Y(t)}" stroke="var(--grid)"/><text x="${L-6}" y="${Y(t)+4}" text-anchor="end">${esc(yfmt(t))}</text>`).join("")}
- ${xt.map((t,i)=>`<text x="${X(t)}" y="${H-8}" text-anchor="${i==0?"start":i==2?"end":"middle"}">${hm(t)}</text>`).join("")}
- <path d="${d}" fill="none" stroke="var(--s1)" stroke-width="2" stroke-linejoin="round"/>
- <line class="xh" y1="${Tp}" y2="${Tp+h}" stroke="var(--faint)" stroke-dasharray="3 3" visibility="hidden"/>
- <circle class="mk" r="4" fill="var(--s1)" stroke="var(--card)" stroke-width="2" visibility="hidden"/>
- <rect x="${L}" y="${Tp}" width="${w}" height="${h}" fill="transparent"/></svg></div>`}
-function lineHover(e,id){const c=window["_pts_"+id],svg=document.getElementById(id);if(!c)return;const r=svg.getBoundingClientRect(),vx=(e.clientX-r.left)/r.width*560;
- let best=c.pts[0];for(const p of c.pts){if(c.X(p.x)<=vx)best=p}const xh=svg.querySelector(".xh"),mk=svg.querySelector(".mk");
- xh.setAttribute("x1",c.X(best.x));xh.setAttribute("x2",c.X(best.x));xh.setAttribute("visibility","visible");mk.setAttribute("cx",c.X(best.x));mk.setAttribute("cy",c.Y(best.y));mk.setAttribute("visibility","visible");
- showTip(e,`<b>${hm(best.x)}</b><br>${esc(c.label)}: ${esc(c.yfmt(best.y))}${best.note?`<br><span class=mute>${esc(best.note)}</span>`:""}`)}
-function lineLeave(id){const svg=document.getElementById(id);svg.querySelectorAll(".xh,.mk").forEach(n=>n.setAttribute("visibility","hidden"));hideTip()}
-let SEG=[];
-function stacked(title,rows,keys,enc,fmt=v=>v){
- const W=560,lab=150,rh=22,gap=8,H=rows.length*(rh+gap)+6,w=W-lab-40;const max=Math.max(1,...rows.map(r=>keys.reduce((a,k)=>a+(r.v[k]||0),0)));
- let out="";rows.forEach((r,i)=>{let x=lab;const y=i*(rh+gap)+3;out+=`<text x="${lab-8}" y="${y+rh/2+4}" text-anchor="end">${esc(r.label.length>22?r.label.slice(0,21)+"…":r.label)}</text>`;
-  const tot=keys.reduce((a,k)=>a+(r.v[k]||0),0);keys.forEach(k=>{const v=r.v[k]||0;if(!v)return;const sw=v/max*w;const idx=SEG.push({r:r.label,k:enc[k][0],v,tot,fmt})-1;
-   out+=`<rect x="${x}" y="${y}" width="${Math.max(1,sw-2)}" height="${rh}" rx="4" fill="var(${enc[k][1]})" onmousemove="segTip(event,${idx})" onmouseleave="hideTip()"/>`;x+=sw});
-  out+=`<text x="${x+4}" y="${y+rh/2+4}">${esc(fmt(tot))}</text>`});
- return `<div class="card"><h3>${esc(title)}</h3>${legend(enc)}${rows.length?`<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="${esc(title)}">${out}</svg>`:`<p class=mute>No data yet.</p>`}</div>`}
-function segTip(e,i){const s=SEG[i];showTip(e,`<b>${esc(s.r)}</b><br>${esc(s.k)}: ${esc(s.fmt(s.v))} <span class=mute>of ${esc(s.fmt(s.tot))}</span>`)}
-function hbars(title,rows,fmt){return stacked(title,rows.map(r=>({label:r.label,v:{x:r.v}})),["x"],{x:[title,"--s1"]},fmt).replace(/<div class="legend">.*?<\/div>/,"")}
-
-function graphs(){SEG=[];const u=TS.usage;let cum=0,ct=0;const spend=u.map(r=>({x:r.ts,y:(cum+=r.cost_usd),note:`${r.department} · ${r.purpose}`}));
- const tokPts=u.map(r=>({x:r.ts,y:(ct+=r.tok)}));let n=0;const done=TS.completed.map(t=>({x:t,y:++n}));
- if(done.length&&u.length)done.unshift({x:Math.min(u[0].ts,done[0].x),y:0});
- const deptRows=S.departments.map(d=>{const v={completed:0,active:0,queued:0,blocked:0,failed:0};Object.entries(d.tasks).forEach(([s,c])=>v[stateOf(s)]+=c);return{label:d.name.split(" ")[0]+" "+(d.name.split(" ")[1]||"").replace(/[,and]+$/,""),v,id:d.id}}).filter(r=>Object.values(r.v).some(x=>x));
- const gateRows=Object.entries(S.qa.gates).map(([g,dec])=>{const v={pass:0,changes:0,fail:0,other:0};Object.entries(dec).forEach(([k,c])=>v[gateOf(k)]+=c);return{label:g,v}});
- const modelRows=Object.entries(S.cost.by_model).map(([m,c])=>({label:m,v:c})).sort((a,b)=>b.v-a.v);
- const deptCost=Object.entries(S.cost.by_department).map(([m,c])=>({label:m,v:c})).sort((a,b)=>b.v-a.v);
- return `<div class="charts">${lineChart("c_spend",spend,{title:"Cumulative spend",yfmt:v=>"$"+v.toFixed(2),label:"Spend"})}
- ${lineChart("c_done",done,{title:"Tasks completed (cumulative)",yfmt:v=>Math.round(v),label:"Completed"})}
- ${stacked("Tasks by department and state",deptRows,Object.keys(STATE),STATE)}
- ${stacked("Quality gate decisions",gateRows,Object.keys(GATE),GATE)}
- ${hbars("Spend by department",deptCost,money)}
- ${hbars("Spend by model",modelRows,money)}
- ${lineChart("c_tok",tokPts,{title:"Tokens processed (cumulative)",yfmt:v=>v>=1e6?(v/1e6).toFixed(1)+"M":v>=1e3?(v/1e3).toFixed(0)+"k":Math.round(v),label:"Tokens"})}</div>`}
-
-// ---------- org tree ----------
-function agentNode(a,deptId){const k=`a:${a.id}`;const st=a.status=="active"?"in_progress":a.status=="worked"?"completed":"backlog";
- const lab=a.status=="active"?"working":a.status=="worked"?"has worked":"idle";
- const head=`<span class="dot" style="background:var(${a.status=="active"?"--s1":a.status=="worked"?"--good":"--neutral"})"></span><span class="nm">${esc(a.title)}</span><span class="sub">${a.role=="lead"?"<b>lead</b>":"specialist"} · ${lab}${a.calls?` · ${a.calls} calls · ${money(a.cost)} · ${num(a.tokens)} tok`:""}${a.model?` · ${esc(a.model)}`:""}</span>`;
- if(!a.tasks.length&&!a.gates.length)return `<div class="leaf">${head}${a.focus?`<span class="faint">${esc(a.focus)}</span>`:""}</div>`;
- const body=`<div class="box">${a.focus?`<div class="mute">Focus: ${esc(a.focus)}</div>`:""}${a.tasks.length?`<b>Tasks owned</b>`+a.tasks.map(t=>`<div class="leaf">${badge(t.status)}<code>${esc(t.id)}</code> ${esc(t.title)}</div>`).join(""):""}
- ${a.gates.length?`<b>Gate decisions made</b>`+a.gates.map(g=>`<div class="leaf"><span class="pill"><i class="dot" style="background:var(${GATE[gateOf(g.decision)][1]})"></i>${esc(g.decision)}</span>${esc(g.gate)} on <code>${esc(g.task_id)}</code></div>`).join(""):""}</div>`;
- return det(k,head,body)}
-function orgTree(){if(!ORG)return "";const q=query.toLowerCase();
- const depts=ORG.departments.map(d=>{const all=[d.lead,...d.specialists];const active=all.filter(a=>a.status=="active").length,worked=all.filter(a=>a.status!="idle").length;
-  const shown=d.specialists.filter(a=>!q||a.title.toLowerCase().includes(q)||a.id.includes(q));
-  if(q&&!shown.length&&!d.name.toLowerCase().includes(q))return "";
-  const busy=shown.filter(a=>a.status!="idle"),idle=shown.filter(a=>a.status=="idle");
-  const counts=Object.entries(d.counts).map(([s,c])=>`${badge(s)}<span class=sub>${c}</span>`).join(" ");
-  const head=`<span class="dot" style="background:var(${active?"--s1":worked?"--good":"--neutral"})"></span><span class="nm">${esc(d.name)}</span><span class="sub">${d.specialists.length+1} agents · ${active} working${d.gate_role?` · gate: ${esc(d.gate_role)}`:""} · tier ${esc(d.tier)}</span>${counts}`;
-  const body=`<div class="box"><span class="mute">Owns:</span> ${d.write.map(w=>`<code>${esc(w)}</code>`).join(", ")}</div>`+
-   agentNode(d.lead,d.id)+
-   busy.map(a=>agentNode(a,d.id)).join("")+(idle.length?det(`i:${d.id}`,`<span class="sub">${idle.length} idle specialists</span>`,idle.map(a=>agentNode(a,d.id)).join("")):"");
-  return det(`d:${d.id}`,head,body)}).join("");
- const all=ORG.departments.flatMap(d=>[d.lead,...d.specialists]);
- return `<div class="toolbar"><input placeholder="Filter agents…" value="${esc(query)}" oninput="query=this.value;render()"><button onclick="ORG.departments.forEach(d=>open.add('d:'+d.id));remember();render()">Expand all</button><button onclick="open.clear();remember();render()">Collapse all</button>
- <span class="sub">${all.length} agents · ${all.filter(a=>a.status=="active").length} working · ${all.filter(a=>a.status!="idle").length} have worked</span></div>
- <div class="card tree-root">${det("root",`<span class="nm">Orchestrator</span><span class="sub">${esc(ORG.name)} · central engine → Project Manager → department leads → specialists</span>`,depts,"")}</div>`}
-
-// ---------- task tree ----------
-async function loadDetail(id){try{detail[id]=await (await fetch("/api/task?id="+encodeURIComponent(id))).json();const el=document.getElementById("td-"+id);if(el)el.innerHTML=detailHTML(id)}catch(e){}}
+// ---------- drawer (task detail / transcript) ----------
+function closeDrawer(){drawer=null;document.getElementById("drawer").classList.remove("open")}
+async function openTask(id){drawer={type:"task",id};await loadDetail(id);paintDrawer()}
+async function openLog(run){drawer={type:"log",id:run};paintDrawer();await refreshLog()}
+async function refreshLog(){if(!drawer||drawer.type!="log")return;try{drawer.data=await (await fetch("/api/log?run="+drawer.id)).json()}catch(e){}paintDrawer()}
+const STEPL={start:"start",say:"says",tool:"tool",out:"→",err:"error",end:"done"};
+function steps(list){return list.map(s=>`<div class="step ${s.k}"><b>${STEPL[s.k]||s.k}</b><span>${s.tool?`<b style="min-width:0">${esc(s.tool)}</b> `:""}${esc(s.text)}</span></div>`).join("")}
+function paintDrawer(){const d=document.getElementById("drawer"),b=document.getElementById("dbody"),t=document.getElementById("dtitle");if(!drawer)return;d.classList.add("open");
+ if(drawer.type=="task"){t.innerHTML=`Task ${esc(drawer.id)}`;b.innerHTML=detailHTML(drawer.id)}
+ else{const x=drawer.data;t.innerHTML=x?`${esc(x.run.agent)} · ${esc(x.run.purpose)} <span class="faint">run ${x.run.id}</span>`:"Loading…";
+  b.innerHTML=x?`<div class="flex" style="margin-bottom:10px">${badge(x.run.status=="running"?"in_progress":x.run.status=="ok"?"completed":"failed")}<span class="sub">${esc(x.run.model)} · task ${tid(x.run.task_id)} · started ${hm(x.run.started)} · ${x.run.ended?"took "+Math.round(x.run.ended-x.run.started)+"s":"running "+ago(x.run.started)} · prompt ${num(x.run.prompt_chars)} chars</span></div>
+  ${x.run.error?`<div class="box" style="color:var(--crit)">${esc(x.run.error)}</div>`:""}<div class="steps" style="max-height:none">${steps(x.steps)||'<span class="faint">no output yet</span>'}</div>`:""}}
+async function loadDetail(id){try{detail[id]=await (await fetch("/api/task?id="+encodeURIComponent(id))).json();const el=document.getElementById("td-"+id);if(el)el.innerHTML=detailHTML(id);if(drawer&&drawer.type=="task"&&drawer.id==id)paintDrawer()}catch(e){}}
 function detailHTML(id){const d=detail[id];if(!d)return `<span class=mute>loading…</span>`;const t=d.task;
- return `${t.description?`<div>${esc(t.description).slice(0,1200)}</div>`:""}
- ${t.acceptance?.length?`<b>Acceptance</b><ul>${t.acceptance.map(a=>`<li>${esc(a)}</li>`).join("")}</ul>`:""}
- <div class="sub">Dept ${esc(t.department)} · agent ${esc(t.agent||"-")} · risk ${esc(t.risk)} (effective ${esc(t.result?.effective_risk||"-")}) · complexity ${t.complexity} · attempts ${t.attempts} · branch <code>${esc(t.branch||"-")}</code></div>
- ${t.requirements?.length?`<div class=sub>Requirements: ${esc(t.requirements.join(", "))}</div>`:""}
- ${t.result?.summary?`<b>Handoff summary</b><pre>${esc(t.result.summary)}</pre>`:""}
- ${d.gates.length?`<b>Gates</b>`+d.gates.map(g=>`<div class="leaf"><span class="pill"><i class="dot" style="background:var(${GATE[gateOf(g.decision)][1]})"></i>${esc(g.decision)}</span>attempt ${g.attempt} · ${esc(g.gate)} · ${esc(g.reviewer)}${g.notes?` — <span class=mute>${esc(g.notes.slice(0,220))}</span>`:""}</div>`).join(""):""}
- ${t.feedback?.length?`<b>Feedback to owner</b>`+t.feedback.map(f=>`<pre>${esc(f.slice(0,700))}</pre>`).join(""):""}
- ${d.defects.length?`<b>Defects</b>`+d.defects.map(x=>`<div class=leaf><code>${esc(x.severity)}</code>${esc(x.title)} <span class=mute>${esc(x.status)}</span></div>`).join(""):""}
- ${d.usage.length?`<b>Agent calls</b>`+d.usage.map(u=>`<div class=leaf>${hm(u.ts)} ${esc(u.purpose)} · ${esc(u.agent)} · ${esc(u.model)} · ${money(u.cost_usd)} ${u.success?"":"<b>failed</b>"}</div>`).join(""):""}
- <b>Recent events</b>${d.events.slice(0,15).map(e=>`<div class=leaf><time class=faint>${hm(e.ts)}</time>${esc(e.type)} <span class=mute>${esc(e.actor)} ${esc(e.data.slice(0,140))}</span></div>`).join("")}`}
-function taskNode(t,kids){const k=`t:${t.id}`;const ch=kids[t.id]||[];
- const head=`${badge(t.status)}<code>${esc(t.id)}</code><span class="nm">${esc(t.title)}</span><span class="sub">${esc(t.department)}${t.agent?" · "+esc(t.agent):""}${ch.length?` · ${ch.filter(c=>c.status=="completed").length}/${ch.length} subtasks`:""}${t.depends_on?.length?` · deps ${t.depends_on.length}`:""}</span>`;
- if(open.has(k)&&!detail[t.id])loadDetail(t.id);
- return det(k,head,`<div class="box" id="td-${esc(t.id)}">${detailHTML(t.id)}</div>`+ch.map(c=>taskNode(c,kids)).join(""),`data-task="${esc(t.id)}"`)}
-function taskTree(){const kids={};T.forEach(t=>{if(t.parent_id)(kids[t.parent_id]=kids[t.parent_id]||[]).push(t)});
- const q=query.toLowerCase();const roots=T.filter(t=>!t.parent_id&&(!q||(t.title+t.department+t.id).toLowerCase().includes(q)));const ms={};roots.forEach(t=>(ms[t.milestone||"-"]=ms[t.milestone||"-"]||[]).push(t));
- return `<div class="toolbar"><input placeholder="Filter tasks…" value="${esc(query)}" oninput="query=this.value;render()">${legend(STATE)}</div><div class="card tree-root">`+
-  Object.keys(ms).sort().map(m=>{const ts=ms[m],c=ts.filter(t=>t.status=="completed").length;
-   return det(`m:${m}`,`<span class="nm">Milestone ${esc(m)}</span><span class="sub">${c}/${ts.length} done</span><span style="width:120px">${bar(Math.round(100*c/ts.length))}</span>`,ts.map(t=>taskNode(t,kids)).join(""))}).join("")+`</div>`}
+ return `<div class="flex" style="flex-wrap:wrap;margin-bottom:8px">${badge(t.status)}<span class="nm">${esc(t.title)}</span></div>
+ <div class="sub">Dept <b>${esc(t.department)}</b> · agent ${esc(t.agent||"-")} · risk ${esc(t.risk)} → ${esc(t.result?.effective_risk||"-")} · complexity ${t.complexity} · attempts ${t.attempts} · branch <code>${esc(t.branch||"-")}</code>${t.parent_id?` · parent ${tid(t.parent_id)}`:""}</div>
+ ${t.depends_on?.length?`<div class="sub">Depends on: ${t.depends_on.map(tid).join(" ")}</div>`:""}${t.requirements?.length?`<div class="sub">Requirements: ${esc(t.requirements.join(", "))}</div>`:""}
+ ${t.description?`<div class="box">${esc(t.description).slice(0,1500)}</div>`:""}
+ ${t.acceptance?.length?`<h3>Acceptance</h3><ul>${t.acceptance.map(a=>`<li>${esc(a)}</li>`).join("")}</ul>`:""}
+ ${t.result?.summary?`<h3>Handoff summary</h3><div class="box"><pre>${esc(t.result.summary)}</pre></div>`:""}
+ ${d.runs?.length?`<h3>Agent runs (click for transcript)</h3>`+d.runs.map(r=>`<div class="leaf" style="cursor:pointer" onclick="openLog(${r.id})">${badge(r.status=="running"?"in_progress":r.status=="ok"?"completed":"failed")}<b>${esc(r.purpose)}</b> ${esc(r.agent)} <span class="faint">${esc(r.model)} · ${hm(r.started)}</span></div>`).join(""):""}
+ ${d.gates.length?`<h3>Gates</h3>`+d.gates.map(g=>`<div class="leaf">${gbadge(g.decision)}a${g.attempt} · ${esc(g.gate)} · ${esc(g.reviewer)}${g.notes?` — <span class=mute>${esc(g.notes.slice(0,260))}</span>`:""}</div>`).join(""):""}
+ ${t.feedback?.length?`<h3>Feedback returned to owner</h3>`+t.feedback.map(f=>`<div class="box"><pre>${esc(f.slice(0,900))}</pre></div>`).join(""):""}
+ ${d.defects.length?`<h3>Defects</h3>`+d.defects.map(x=>`<div class=leaf><code>${esc(x.severity)}</code>${esc(x.title)} <span class=mute>${esc(x.status)}${x.verification?" · "+esc(x.verification):""}</span></div>`).join(""):""}
+ ${d.children?.length?`<h3>Subtasks</h3>`+d.children.map(c=>`<div class=leaf>${badge(c.status)}${tid(c.id)} ${esc(c.title)}</div>`).join(""):""}
+ ${d.usage.length?`<h3>Cost</h3><div class="sub">${d.usage.length} calls · ${money(d.usage.reduce((a,u)=>a+u.cost_usd,0))} · avg prompt ${num(Math.round(d.usage.reduce((a,u)=>a+(u.prompt_chars||0),0)/d.usage.length))} chars</div>`:""}
+ <h3 style="margin-top:12px">Events</h3>${d.events.slice(0,25).map(e=>`<div class=leaf><span class=faint>${hm(e.ts)}</span>${esc(e.type)} <span class=mute>${esc(e.actor)} ${esc(e.data.slice(0,150))}</span></div>`).join("")}`}
 
-// ---------- dependency graph ----------
+// ---------- charts ----------
+let SEG=[];
+function lineChart(id,pts,{title,yfmt=v=>v,label}){const W=560,H=210,L=56,R=14,Tp=12,B=26,w=W-L-R,h=H-Tp-B;
+ if(pts.length<2)return `<div class="card"><h3>${esc(title)}</h3><div class="empty">Not enough data yet</div></div>`;
+ const x0=pts[0].x,x1=pts[pts.length-1].x,ymax=Math.max(...pts.map(p=>p.y))*1.1||1,X=x=>L+(x-x0)/((x1-x0)||1)*w,Y=y=>Tp+h-y/ymax*h;
+ let d="";pts.forEach((p,i)=>{d+=i?` H${X(p.x).toFixed(1)} V${Y(p.y).toFixed(1)}`:`M${X(p.x).toFixed(1)} ${Y(p.y).toFixed(1)}`});
+ const area=d+` V${Tp+h} H${X(x0)} Z`;window["_p_"+id]={pts,X,Y,yfmt,label};
+ return `<div class="card"><h3>${esc(title)}</h3><svg id="${id}" viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="${esc(title)}" onmousemove="lh(event,'${id}')" onmouseleave="ll('${id}')">
+ ${[0,.25,.5,.75,1].map(f=>ymax*f/1.1).map(t=>`<line x1="${L}" x2="${W-R}" y1="${Y(t)}" y2="${Y(t)}" stroke="var(--grid)"/><text x="${L-6}" y="${Y(t)+4}" text-anchor="end">${esc(yfmt(t))}</text>`).join("")}
+ ${[0,.5,1].map((f,i)=>`<text x="${X(x0+(x1-x0)*f)}" y="${H-8}" text-anchor="${["start","middle","end"][i]}">${hm(x0+(x1-x0)*f)}</text>`).join("")}
+ <path d="${area}" fill="var(--s1)" opacity=".08"/><path d="${d}" fill="none" stroke="var(--s1)" stroke-width="2" stroke-linejoin="round"/>
+ <line class="xh" y1="${Tp}" y2="${Tp+h}" stroke="var(--faint)" stroke-dasharray="3 3" visibility="hidden"/><circle class="mk" r="4" fill="var(--s1)" stroke="var(--panel)" stroke-width="2" visibility="hidden"/>
+ <rect x="${L}" y="${Tp}" width="${w}" height="${h}" fill="transparent"/></svg></div>`}
+function lh(e,id){const c=window["_p_"+id],s=document.getElementById(id);if(!c)return;const r=s.getBoundingClientRect(),vx=(e.clientX-r.left)/r.width*560;let b=c.pts[0];for(const p of c.pts)if(c.X(p.x)<=vx)b=p;
+ const xh=s.querySelector(".xh"),mk=s.querySelector(".mk");xh.setAttribute("x1",c.X(b.x));xh.setAttribute("x2",c.X(b.x));xh.setAttribute("visibility","visible");mk.setAttribute("cx",c.X(b.x));mk.setAttribute("cy",c.Y(b.y));mk.setAttribute("visibility","visible");
+ showTip(e,`<b>${hm(b.x)}</b><br>${esc(c.label)}: ${esc(c.yfmt(b.y))}${b.note?`<br><span class=mute>${esc(b.note)}</span>`:""}`)}
+function ll(id){document.getElementById(id).querySelectorAll(".xh,.mk").forEach(n=>n.setAttribute("visibility","hidden"));hideTip()}
+function stacked(title,rows,keys,enc,fmt=v=>v,showLegend=true){const W=560,lab=150,rh=20,gap=8,H=rows.length*(rh+gap)+6,w=W-lab-56;const max=Math.max(1e-9,...rows.map(r=>keys.reduce((a,k)=>a+(r.v[k]||0),0)));
+ let o="";rows.forEach((r,i)=>{let x=lab;const y=i*(rh+gap)+3,tot=keys.reduce((a,k)=>a+(r.v[k]||0),0);o+=`<text x="${lab-8}" y="${y+rh/2+4}" text-anchor="end">${esc(r.label.length>22?r.label.slice(0,21)+"…":r.label)}</text>`;
+  keys.forEach(k=>{const v=r.v[k]||0;if(!v)return;const sw=v/max*w;const ix=SEG.push({r:r.label,k:enc[k][0],v,tot,fmt})-1;o+=`<rect x="${x}" y="${y}" width="${Math.max(1,sw-2)}" height="${rh}" rx="4" fill="var(${enc[k][1]})" onmousemove="st(event,${ix})" onmouseleave="hideTip()"/>`;x+=sw});
+  o+=`<text x="${x+5}" y="${y+rh/2+4}">${esc(fmt(tot))}</text>`});
+ return `<div class="card"><h3>${esc(title)}</h3>${showLegend?legend(enc):""}${rows.length?`<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="${esc(title)}">${o}</svg>`:`<div class="empty">No data yet</div>`}</div>`}
+function st(e,i){const s=SEG[i];showTip(e,`<b>${esc(s.r)}</b><br>${esc(s.k)}: ${esc(s.fmt(s.v))} <span class=mute>of ${esc(s.fmt(s.tot))}</span>`)}
+const hbars=(title,rows,fmt)=>stacked(title,rows.map(r=>({label:r.label,v:{x:r.v}})),["x"],{x:[title,"--s1"]},fmt,false);
+
+// ---------- views ----------
+function liveAgents(){if(!RUNS.length)return `<div class="card empty">No agent is running right now.${S.project.status.blocked?" Some tasks are blocked — see Approvals.":""}</div>`;
+ return `<div class="agents">${RUNS.map(r=>`<div class="card agent" onclick="openLog(${r.id})"><div class="hd"><i class="dot pulse" style="background:var(--s1)"></i><span class="nm">${esc(r.agent)}</span><span class="pill">${esc(r.purpose)}</span><span class="faint" style="margin-left:auto;font-size:12px">${ago(r.started)}</span></div>
+ <div class="t">${esc(r.department)} · ${esc(r.model)} · <span title="${esc(r.title)}">${esc(r.task_id)} ${esc(r.title||"")}</span></div><div class="steps">${steps(r.tail||[])||'<span class="faint">starting…</span>'}</div></div>`).join("")}</div>`}
+function approvals(){const a=S.vision_board.pending_approvals;if(!a.length)return `<div class="card empty">No approvals waiting on you.</div>`;
+ return `<div class="card tablecard">${a.map(x=>`<div style="display:flex;gap:10px;align-items:center;padding:10px 12px;border-bottom:1px solid var(--line);flex-wrap:wrap"><span class="pill">${esc(x.kind)}</span><div style="flex:1;min-width:200px"><b>${esc(x.subject)}</b><div class="sub">${esc(x.detail)}</div></div><button class="b ok" onclick="approve('${x.id}',true)">Approve</button><button class="b no" onclick="approve('${x.id}',false)">Reject</button></div>`).join("")}</div>`}
+function feed(){return `<div class="card feed">${EV.slice(0,80).map(e=>{let d={};try{d=JSON.parse(e.data)}catch(x){}const txt=e.type=="status"?`${esc(d.old)} → <b>${esc(d.new)}</b>${d.reason?` <span class=mute>${esc(d.reason)}</span>`:""}`:e.type=="gate"?`${esc(d.gate)} ${gbadge(d.decision)}`:`${esc(e.type)} <span class=mute>${esc(e.data.slice(0,90))}</span>`;
+ return `<div class="ev"><time>${hm(e.ts)}</time>${e.task_id?tid(e.task_id):"<span class=faint>—</span>"}<span class="sub">${esc(e.actor)}</span><span>${txt}</span></div>`}).join("")||'<div class="empty">Quiet so far</div>'}</div>`}
+function mission(){const p=S.project,c=S.cost;const live=RUNS.length;
+ return `<div class="kpis"><div class="card flex"><div class="ring" style="--p:${p.progress_pct}"><i>${p.progress_pct}%</i></div><div><div class="k">Progress</div><div class="sub">stage <b>${esc(p.current_stage)}</b><br>milestone <b>${esc(p.active_milestone||"-")}</b></div></div></div>
+ ${kpi("Agents running",live,`${S.agents.length} have worked so far`)}${kpi("Tasks",p.tasks_total,Object.entries(p.status).map(([k,v])=>`${v} ${k.replace("_"," ")}`).join(" · "))}
+ ${kpi("Spend",money(c.total_usd),`${bar(100*c.total_usd/c.budget_usd)}<span>of $${c.budget_usd} budget</span>`)}${kpi("Open defects",S.qa.open_defects,Object.entries(S.qa.defects_by_severity).map(([k,v])=>k+" "+v).join(" · ")||"none")}
+ ${kpi("Waiting on you",S.vision_board.pending_approvals.length,"approvals")}</div>
+ <h2>Live agents <span class="count ${live?"live":""}">${live}</span></h2>${liveAgents()}
+ <div class="row" style="margin-top:6px"><div><h2>Approvals</h2>${approvals()}<h2>Milestones</h2>${tbl([["Milestone",r=>`<b>${esc(r[0])}</b>`],["Done",r=>r[1].completed+" / "+r[1].total],["Progress",r=>bar(100*r[1].completed/r[1].total)]],Object.entries(p.milestones).sort())}
+ <h2>Blockers</h2>${tbl([["Task",r=>tid(r.id)],["Department",r=>esc(r.department)],["State",r=>badge(r.status)],["Title",r=>esc(r.title)]],p.blockers)}</div><div><h2>Activity</h2>${feed()}</div></div>`}
+function departments(){if(dept)return deptPage();return `<div class="depts">${ORG.departments.map(d=>{const all=[d.lead,...d.specialists],act=all.filter(a=>a.status=="active").length,done=d.counts.completed||0,tot=Object.values(d.counts).reduce((a,b)=>a+b,0);const sp=(S.cost.by_department[d.id]||0);
+ return `<div class="card dept" onclick="dept='${d.id}';deptTab='agents';render()"><div class="flex" style="gap:8px;margin-bottom:6px"><i class="dot ${act?"pulse":""}" style="background:var(${act?"--s1":tot?"--good":"--neutral"})"></i><b>${esc(d.name)}</b></div>
+ <div class="sub">${all.length} agents · ${act} working${d.gate_role?` · <b>${esc(d.gate_role)} gate</b>`:""}</div><div class="sub" style="margin:6px 0">${done}/${tot} tasks done</div>${bar(tot?100*done/tot:0)}
+ <div class="sub" style="margin-top:8px">spend ${money(sp)} / $${d.budget}</div>${bar(100*sp/d.budget)}</div>`}).join("")}</div>`}
+let DEPT=null;
+async function loadDept(){if(!dept)return;try{DEPT=await (await fetch("/api/department?id="+dept)).json()}catch(e){}}
+function deptPage(){const D=DEPT&&DEPT.tree&&DEPT.tree.id==dept?DEPT:null;if(!D){loadDept().then(render);return `<div class="empty">Loading…</div>`}const d=D.tree;
+ const tabs=[["agents","Agents"],["tasks","Tasks"],["board","Vision board"],["history","History"],["inbox","Inbox"],["defects","Defects"]];
+ let body="";if(deptTab=="agents")body=`<div class="card tree">${agentNode(d.lead)}${d.specialists.map(agentNode).join("")}</div>`;
+ if(deptTab=="tasks")body=tbl([["Task",r=>tid(r.id)],["State",r=>badge(r.status)],["Agent",r=>esc(r.agent||"")],["MS",r=>esc(r.milestone||"")],["Tries",r=>r.attempts],["Title",r=>esc(r.title)]],D.tasks,r=>`openTask('${r.id}')`);
+ if(deptTab=="board")body=`<div class="card">${md(D.board)}</div>`;if(deptTab=="history")body=`<div class="card">${md(D.history)}</div>`;
+ if(deptTab=="inbox")body=tbl([["When",r=>hm(r.ts)],["From",r=>esc(r.from_dept)],["Kind",r=>esc(r.kind)],["Task",r=>r.task_id?tid(r.task_id):""],["Body",r=>`<span class=mute>${esc(r.body.slice(0,200))}</span>`]],D.inbox);
+ if(deptTab=="defects")body=tbl([["ID",r=>`<code>${esc(r.id)}</code>`],["Sev",r=>esc(r.severity)],["Task",r=>tid(r.task_id)],["Title",r=>esc(r.title)],["Status",r=>esc(r.status)]],D.defects);
+ return `<div class="toolbar"><button class="b" onclick="dept=null;render()">← All departments</button><b style="font-size:16px">${esc(d.name)}</b><span class="sub">${d.specialists.length+1} agents · tier ${esc(d.tier)} · ${D.cost.n} calls · ${money(D.cost.c)} · ${num(D.cost.t)} tokens</span></div>
+ <div class="sub" style="margin-bottom:10px">Owns ${d.write.map(w=>`<code>${esc(w)}</code>`).join(", ")}</div>
+ <div class="seg" style="margin-bottom:12px">${tabs.map(([k,l])=>`<button class="${deptTab==k?"on":""}" onclick="deptTab='${k}';render()">${l}</button>`).join("")}</div>${body}`}
+function agentNode(a){const k=`a:${a.id}`,col=a.status=="active"?"--s1":a.status=="worked"?"--good":"--neutral";
+ const head=`<i class="dot ${a.status=="active"?"pulse":""}" style="background:var(${col})"></i><span class="nm">${esc(a.title)}</span><span class="sub">${a.role=="lead"?"<b>lead</b>":"specialist"} · ${a.status=="active"?"working":a.status=="worked"?"has worked":"idle"}${a.calls?` · ${a.calls} calls · ${money(a.cost)} · ${num(a.tokens)} tok`:""}${a.model?` · ${esc(a.model)}`:""}</span>`;
+ if(!a.tasks.length&&!a.gates.length)return `<div class="leaf">${head}${a.focus?`<span class="faint">${esc(a.focus)}</span>`:""}</div>`;
+ return det(k,head,`<div class="box">${a.tasks.length?"<b>Tasks</b>"+a.tasks.map(t=>`<div class="leaf">${badge(t.status)}${tid(t.id)} ${esc(t.title)}</div>`).join(""):""}${a.gates.length?"<b>Gate decisions</b>"+a.gates.map(g=>`<div class="leaf">${gbadge(g.decision)}${esc(g.gate)} on ${tid(g.task_id)}</div>`).join(""):""}</div>`)}
+function org(){const q=query.toLowerCase();const all=ORG.departments.flatMap(d=>[d.lead,...d.specialists]);
+ const body=ORG.departments.map(d=>{const ag=[d.lead,...d.specialists],act=ag.filter(a=>a.status=="active").length,wk=ag.filter(a=>a.status!="idle").length;
+  const sh=d.specialists.filter(a=>!q||(a.title+a.id).toLowerCase().includes(q));if(q&&!sh.length&&!d.name.toLowerCase().includes(q))return"";const busy=sh.filter(a=>a.status!="idle"),idle=sh.filter(a=>a.status=="idle");
+  return det(`d:${d.id}`,`<i class="dot ${act?"pulse":""}" style="background:var(${act?"--s1":wk?"--good":"--neutral"})"></i><span class="nm">${esc(d.name)}</span><span class="sub">${ag.length} agents · ${act} working${d.gate_role?` · ${esc(d.gate_role)} gate`:""}</span>${Object.entries(d.counts).map(([s,c])=>badge(s)+`<span class=sub>${c}</span>`).join(" ")}`,
+   agentNode(d.lead)+busy.map(agentNode).join("")+(idle.length?det(`i:${d.id}`,`<span class="sub">${idle.length} idle specialists</span>`,idle.map(agentNode).join("")):""))}).join("");
+ return `<div class="toolbar"><input placeholder="Find an agent…" value="${esc(query)}" oninput="query=this.value;render()"><button class="b" onclick="open.add('root');ORG.departments.forEach(d=>open.add('d:'+d.id));remember();render()">Expand all</button><button class="b" onclick="open.clear();remember();render()">Collapse</button><span class="sub">${all.length} agents · ${all.filter(a=>a.status=="active").length} working · ${all.filter(a=>a.status!="idle").length} have worked</span></div>
+ <div class="card tree">${det("root",`<span class="nm">Orchestrator</span><span class="sub">engine → Project Manager → 18 department leads → specialists</span>`,body)}</div>`}
+function taskNode(t,kids){const k=`t:${t.id}`,ch=kids[t.id]||[];if(open.has(k)&&!detail[t.id])loadDetail(t.id);
+ return det(k,`${badge(t.status)}${tid(t.id)}<span class="nm">${esc(t.title)}</span><span class="sub">${esc(t.department)}${t.agent?" · "+esc(t.agent):""}${ch.length?` · ${ch.filter(c=>c.status=="completed").length}/${ch.length} subtasks`:""}</span>`,`<div class="box" id="td-${esc(t.id)}">${detailHTML(t.id)}</div>`+ch.map(c=>taskNode(c,kids)).join(""),`data-task="${esc(t.id)}"`)}
+function tasks(){const head=`<div class="toolbar"><div class="seg">${[["tree","Tree"],["graph","Dependency graph"],["table","Table"]].map(([k,l])=>`<button class="${taskMode==k?"on":""}" onclick="taskMode='${k}';remember();render()">${l}</button>`).join("")}</div><input placeholder="Filter…" value="${esc(query)}" oninput="query=this.value;render()">${legend(STATE)}</div>`;
+ const q=query.toLowerCase(),match=t=>!q||(t.title+t.department+t.id+(t.agent||"")).toLowerCase().includes(q);
+ if(taskMode=="table")return head+tbl([["Task",r=>tid(r.id)],["State",r=>badge(r.status)],["Dept",r=>esc(r.department)],["Agent",r=>esc(r.agent||"")],["MS",r=>esc(r.milestone||"")],["Risk",r=>esc(r.risk)],["Tries",r=>r.attempts],["Title",r=>esc(r.title)]],T.filter(match),r=>`openTask('${r.id}')`);
+ if(taskMode=="graph")return head+dag();
+ const kids={};T.forEach(t=>{if(t.parent_id)(kids[t.parent_id]=kids[t.parent_id]||[]).push(t)});const roots=T.filter(t=>!t.parent_id&&match(t)),ms={};roots.forEach(t=>(ms[t.milestone||"-"]=ms[t.milestone||"-"]||[]).push(t));
+ return head+`<div class="card tree">${Object.keys(ms).sort().map(m=>{const ts=ms[m],c=ts.filter(t=>t.status=="completed").length;return det(`m:${m}`,`<span class="nm">Milestone ${esc(m)}</span><span class="sub">${c}/${ts.length} done</span><span style="width:140px">${bar(100*c/ts.length)}</span>`,ts.map(t=>taskNode(t,kids)).join(""))}).join("")||'<div class="empty">No tasks yet</div>'}</div>`}
 function dag(){const mss=[...new Set(T.map(t=>t.milestone||"-"))].sort();if(!dagMs||!mss.includes(dagMs))dagMs=mss.find(m=>T.some(t=>(t.milestone||"-")==m&&t.status!="completed"))||mss[0]||"";
- const ts=T.filter(t=>(t.milestone||"-")==dagMs&&t.kind!="plan");const byId=Object.fromEntries(ts.map(t=>[t.id,t]));const lvl={};
- const depth=(t,seen=new Set())=>{if(lvl[t.id]!=null)return lvl[t.id];if(seen.has(t.id))return 0;seen.add(t.id);const ps=[...(t.depends_on||[]),...(t.parent_id&&byId[t.parent_id]?[t.parent_id]:[])].filter(d=>byId[d]);return lvl[t.id]=ps.length?1+Math.max(...ps.map(d=>depth(byId[d],seen))):0};
- ts.forEach(t=>depth(t));const cols={};ts.forEach(t=>(cols[lvl[t.id]]=cols[lvl[t.id]]||[]).push(t));
- const NW=210,NH=40,CG=60,RG=12,pos={};let H=0;Object.entries(cols).forEach(([l,arr])=>{arr.forEach((t,i)=>{pos[t.id]={x:10+l*(NW+CG),y:10+i*(NH+RG)}});H=Math.max(H,arr.length*(NH+RG)+20)});
- const W=10+(Object.keys(cols).length)*(NW+CG);let edges="",nodes="";
- ts.forEach(t=>{const b=pos[t.id];(t.depends_on||[]).filter(d=>pos[d]).forEach(d=>{const a=pos[d];edges+=`<path d="M${a.x+NW} ${a.y+NH/2} C${a.x+NW+CG/2} ${a.y+NH/2},${b.x-CG/2} ${b.y+NH/2},${b.x} ${b.y+NH/2}" fill="none" stroke="var(--faint)" stroke-width="1.5" marker-end="url(#ar)"/>`});
-  if(t.parent_id&&pos[t.parent_id]){const a=pos[t.parent_id];edges+=`<path d="M${a.x+NW} ${a.y+NH/2} C${a.x+NW+CG/2} ${a.y+NH/2},${b.x-CG/2} ${b.y+NH/2},${b.x} ${b.y+NH/2}" fill="none" stroke="var(--faint)" stroke-dasharray="4 3" stroke-width="1.2"/>`}
-  const c=STATE[stateOf(t.status)][1];nodes+=`<g class="n" onclick="dagSel='${t.id}';loadDetail('${t.id}').then(render)" onmousemove="showTip(event,'<b>${esc(t.id)}</b> ${esc(t.status)}<br>${esc(t.title).replace(/'/g,"&#39;")}<br><span class=mute>${esc(t.department)} · ${esc(t.agent||"")}</span>')" onmouseleave="hideTip()">
-  <rect class="bg" x="${b.x}" y="${b.y}" width="${NW}" height="${NH}" rx="6" fill="var(--card)" stroke="${dagSel==t.id?"var(--acc)":"var(--line)"}" stroke-width="${dagSel==t.id?2:1}"/><rect x="${b.x}" y="${b.y}" width="5" height="${NH}" rx="2" fill="var(${c})"/>
-  <text x="${b.x+12}" y="${b.y+16}" style="fill:var(--ink);font-weight:600">${esc(t.title.length>28?t.title.slice(0,27)+"…":t.title)}</text><text x="${b.x+12}" y="${b.y+31}">${esc(t.department)} · ${esc(t.status.replace("_"," "))}</text></g>`});
- const side=dagSel&&detail[dagSel]?`<div class="card"><h3><code>${esc(dagSel)}</code></h3>${detailHTML(dagSel)}</div>`:`<div class="card mute">Click a task node to see its gates, feedback, calls and events.</div>`;
- return `<div class="toolbar"><label class=sub>Milestone <select onchange="dagMs=this.value;dagSel=null;render()">${mss.map(m=>`<option ${m==dagMs?"selected":""}>${esc(m)}</option>`).join("")}</select></label>${legend(STATE)}<span class="sub">solid arrow = depends on · dashed = subtask of</span></div>
- <div class="split"><div id="dag">${ts.length?`<svg width="${W}" height="${H}"><defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L10 5L0 10z" fill="var(--faint)"/></marker></defs>${edges}${nodes}</svg>`:`<p class="mute" style="padding:12px">No tasks in this milestone yet.</p>`}</div>${side}</div>`}
+ const ts=T.filter(t=>(t.milestone||"-")==dagMs&&t.kind!="plan"),by=Object.fromEntries(ts.map(t=>[t.id,t])),lv={};
+ const dep=(t,s=new Set())=>{if(lv[t.id]!=null)return lv[t.id];if(s.has(t.id))return 0;s.add(t.id);const ps=[...(t.depends_on||[]),...(t.parent_id&&by[t.parent_id]?[t.parent_id]:[])].filter(d=>by[d]);return lv[t.id]=ps.length?1+Math.max(...ps.map(d=>dep(by[d],s))):0};ts.forEach(t=>dep(t));
+ const cols={};ts.forEach(t=>(cols[lv[t.id]]=cols[lv[t.id]]||[]).push(t));const NW=220,NH=44,CG=64,RG=12,pos={};let H=0;
+ Object.entries(cols).forEach(([l,a])=>{a.forEach((t,i)=>pos[t.id]={x:12+l*(NW+CG),y:12+i*(NH+RG)});H=Math.max(H,a.length*(NH+RG)+24)});const W=24+Object.keys(cols).length*(NW+CG);let e="",n="";
+ const curve=(a,b)=>`M${a.x+NW} ${a.y+NH/2} C${a.x+NW+CG/2} ${a.y+NH/2},${b.x-CG/2} ${b.y+NH/2},${b.x} ${b.y+NH/2}`;
+ ts.forEach(t=>{const b=pos[t.id];(t.depends_on||[]).filter(d=>pos[d]).forEach(d=>e+=`<path d="${curve(pos[d],b)}" fill="none" stroke="var(--faint)" stroke-width="1.5" marker-end="url(#ar)"/>`);
+  if(t.parent_id&&pos[t.parent_id])e+=`<path d="${curve(pos[t.parent_id],b)}" fill="none" stroke="var(--faint)" stroke-dasharray="4 3"/>`;const c=STATE[stateOf(t.status)][1];
+  n+=`<g class="n" onclick="openTask('${t.id}')" onmousemove="showTip(event,'<b>${esc(t.id)}</b> · ${esc(t.status)}<br>${esc(t.title)}<br><span class=mute>${esc(t.department)} · ${esc(t.agent||"")}</span>')" onmouseleave="hideTip()"><rect class="bg" x="${b.x}" y="${b.y}" width="${NW}" height="${NH}" rx="8" fill="var(--panel2)" stroke="var(--line)"/><rect x="${b.x}" y="${b.y}" width="5" height="${NH}" rx="2" fill="var(${c})"/>
+  <text x="${b.x+13}" y="${b.y+18}" style="fill:var(--ink);font-weight:600">${esc(t.title.length>29?t.title.slice(0,28)+"…":t.title)}</text><text x="${b.x+13}" y="${b.y+34}">${esc(t.department)} · ${esc(t.status.replace("_"," "))}</text></g>`});
+ return `<div class="toolbar"><label class="sub">Milestone <select onchange="dagMs=this.value;render()">${mss.map(m=>`<option ${m==dagMs?"selected":""}>${esc(m)}</option>`).join("")}</select></label><span class="sub">arrow = depends on · dashed = subtask of · click a node for details</span></div>
+ <div id="dag">${ts.length?`<svg width="${W}" height="${H}"><defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L10 5L0 10z" fill="var(--faint)"/></marker></defs>${e}${n}</svg>`:'<div class="empty">No tasks in this milestone yet</div>'}</div>`}
+function logs(){const q=logFilter.toLowerCase();const rows=ALLRUNS.filter(r=>!q||(r.agent+r.department+r.purpose+r.task_id+(r.title||"")+r.status).toLowerCase().includes(q));
+ return `<div class="toolbar"><input placeholder="Filter by agent, department, task, status…" value="${esc(logFilter)}" oninput="logFilter=this.value;render()" style="min-width:300px"><span class="sub">${ALLRUNS.length} agent runs · click a row for the full transcript</span></div>`+
+ tbl([["Run",r=>`<code>${r.id}</code>`],["State",r=>badge(r.status=="running"?"in_progress":r.status=="ok"?"completed":"failed")],["Agent",r=>`<b>${esc(r.agent)}</b>`],["Dept",r=>esc(r.department)],["Step",r=>esc(r.purpose)],["Model",r=>esc(r.model)],["Task",r=>tid(r.task_id)],["Started",r=>hm(r.started)],["Duration",r=>r.ended?Math.round(r.ended-r.started)+"s":ago(r.started)],["Prompt",r=>num(r.prompt_chars)]],rows,r=>`openLog(${r.id})`)}
+function qa(){const q=S.qa;SEG=[];return `<div class="kpis">${kpi("QA gate runs",q.gate_runs)}${kpi("Pass rate",q.pass_rate==null?"–":Math.round(q.pass_rate*100)+"%")}${kpi("Open defects",q.open_defects)}${kpi("Fixed + verified",q.defects_fixed)}${kpi("Release ready",q.release_ready?"yes":"no")}</div>
+ <div class="cols">${stacked("Gate decisions",Object.entries(q.gates).map(([g,dec])=>{const v={pass:0,changes:0,fail:0,other:0};Object.entries(dec).forEach(([k,c])=>v[gateOf(k)]+=c);return{label:g,v}}),Object.keys(GATE),GATE)}
+ ${hbars("Open defects by severity",Object.entries(q.defects_by_severity).sort().map(([k,v])=>({label:k,v})),v=>v)}</div>`}
+function vision(){const pend=PROPS.filter(p=>p.status=="pending"),done=PROPS.filter(p=>p.status!="pending");const opts=ORG.departments.map(d=>`<option value="${d.id}">${esc(d.name)}</option>`).join("");
+ const cardP=p=>`<div class="card" style="margin-bottom:10px"><div class="flex" style="flex-wrap:wrap;gap:8px"><span class="pill">${esc(p.department)}</span><b>${esc(p.title)}</b><span class="faint" style="margin-left:auto">${esc(p.id)}</span></div>
+  <div class="sub" style="margin:6px 0"><b>Problem:</b> ${esc(p.problem)}</div><div class="sub"><b>Recommendation:</b> ${esc(p.recommendation)}</div>${p.evidence?`<div class="sub"><b>Evidence:</b> ${esc(p.evidence)}</div>`:""}${p.impact?`<div class="sub"><b>Impact:</b> ${esc(p.impact)}</div>`:""}
+  ${p.status=="pending"?`<div class="toolbar" style="margin:10px 0 0"><select id="pd-${p.id}"><option value="">assign to ${esc(p.department)}</option>${opts}</select><button class="b ok" onclick="decideProp('${p.id}',true)">${p.title.toLowerCase().startsWith("open question")?"Accept default":"Accept → task"}</button><button class="b no" onclick="decideProp('${p.id}',false)">Reject</button></div>`:`<div class="sub" style="margin-top:6px">${badge(p.status=="accepted"?"completed":"failed").replace(/completed|failed/,p.status)} by ${esc(p.decided_by||"")}${p.task_created?" → "+tid(p.task_created):""}</div>`}</div>`;
+ return `<div class="kpis">${kpi("Pending",pend.length)}${kpi("Accepted",done.filter(p=>p.status=="accepted").length)}${kpi("Rejected",done.filter(p=>p.status=="rejected").length)}</div><h2>Pending proposals</h2>${pend.map(cardP).join("")||'<div class="card empty">Nothing pending</div>'}<h2>Decided</h2>${done.map(cardP).join("")||'<div class="card empty">Nothing decided yet</div>'}`}
+function analytics(){SEG=[];const u=TS.usage;let c=0,k=0,n=0;const spend=u.map(r=>({x:r.ts,y:c+=r.cost_usd,note:r.department+" · "+r.purpose})),tok=u.map(r=>({x:r.ts,y:k+=r.tok})),done=TS.completed.map(t=>({x:t,y:++n}));if(done.length&&u.length)done.unshift({x:Math.min(u[0].ts,done[0].x),y:0});
+ const dr=S.departments.map(d=>{const v={completed:0,active:0,queued:0,blocked:0,failed:0};Object.entries(d.tasks).forEach(([s,x])=>v[stateOf(s)]+=x);return{label:d.name.replace(/ (and|,).*/,""),v}}).filter(r=>Object.values(r.v).some(x=>x));
+ return `<div class="cols">${lineChart("c1",spend,{title:"Cumulative spend",yfmt:v=>"$"+v.toFixed(2),label:"Spend"})}${lineChart("c2",done,{title:"Tasks completed",yfmt:v=>Math.round(v),label:"Completed"})}
+ ${stacked("Tasks by department and state",dr,Object.keys(STATE),STATE)}${stacked("Quality gate decisions",Object.entries(S.qa.gates).map(([g,dec])=>{const v={pass:0,changes:0,fail:0,other:0};Object.entries(dec).forEach(([x,y])=>v[gateOf(x)]+=y);return{label:g,v}}),Object.keys(GATE),GATE)}
+ ${lineChart("c3",tok,{title:"Tokens processed",yfmt:v=>v>=1e6?(v/1e6).toFixed(1)+"M":v>=1e3?Math.round(v/1e3)+"k":Math.round(v),label:"Tokens"})}${hbars("Spend by department",Object.entries(S.cost.by_department).map(([l,v])=>({label:l,v})).sort((a,b)=>b.v-a.v),money)}</div>`}
+function tokens(){const c=S.cost,x=CTX||{};SEG=[];const pc=v=>v==null?"–":Math.round(v*100)+"%";
+ return `<div class="kpis">${kpi("Total spend",money(c.total_usd),`budget $${c.budget_usd}`)}${kpi("Per completed task",c.per_completed_task==null?"–":money(c.per_completed_task))}${kpi("Rework spend",money(c.rework_usd),"cost of retries after rejection")}
+ ${kpi("Prompt-cache hit rate",pc(x.prompt_cache_hit_rate),"input tokens served from cache")}${kpi("Context reduction",pc(x.context_reduction),`avg prompt ${num(x.avg_prompt_chars)} chars vs ${num(x.doc_corpus_chars)} chars of docs`)}${kpi("Cached doc indexes",num(x.cached_docs),"content-addressed, reused across tasks")}</div>
+ <div class="card" style="margin-bottom:14px"><h3>How context is kept small</h3><div class="sub">Each agent gets only: its task, acceptance criteria, feedback from failed attempts, summaries of upstream work (≤${num(x.summary_limit_chars)} chars each), its write scope, and excerpts of the ~6 most relevant docs — capped at ${num(x.max_context_chars)} chars. Agents read full files on demand. Cheap models handle docs/QA; opus only for planning, high-risk review and security.</div></div>
+ <h2>Per step</h2>${tbl([["Step",r=>`<b>${esc(r.purpose)}</b>`],["Calls",r=>r.n],["Avg prompt",r=>num(Math.round(r.avg_prompt||0))+" chars"],["Avg docs",r=>(+r.docs||0).toFixed(1)],["Input",r=>num(r.inp)],["Cache read",r=>num(r.cr)],["Cache write",r=>num(r.cw)],["Output",r=>num(r.outp)]],x.by_purpose||[])}
+ <div class="cols">${hbars("Spend by model",Object.entries(c.by_model).map(([l,v])=>({label:l,v})).sort((a,b)=>b.v-a.v),money)}${hbars("Spend by department",Object.entries(c.by_department).map(([l,v])=>({label:l,v})).sort((a,b)=>b.v-a.v),money)}</div>`}
 
-// ---------- overview feed ----------
-function feed(){return `<div class="card feed">${EV.map(e=>{let d={};try{d=JSON.parse(e.data)}catch(x){}const txt=e.type=="status"?`${d.old} → <b>${esc(d.new)}</b>${d.reason?` <span class=mute>(${esc(d.reason)})</span>`:""}`:e.type=="gate"?`${esc(d.gate)} gate: <b>${esc(d.decision)}</b>`:esc(e.type)+" "+`<span class=mute>${esc(e.data.slice(0,120))}</span>`;
- return `<div><time>${hm(e.ts)}</time><code>${esc(e.task_id||"-")}</code><span class=sub>${esc(e.actor)}</span><span>${txt}</span></div>`}).join("")}</div>`}
-
-function render(){if(!S)return;const p=S.project,m=document.getElementById("main");let h="";
- document.getElementById("title").textContent=p.name+" — AI Organization";const he=document.getElementById("health");
- he.innerHTML=`<i class="dot" style="background:var(${p.health=="green"?"--good":p.health=="amber"?"--warn":"--crit"})"></i>health: ${esc(p.health)}`;
- if(tab=="Overview"){const working=S.agents.filter(a=>a.status=="active");h+=`<div class=grid>${card("Progress",p.progress_pct+"%",bar(p.progress_pct))}${card("Stage",p.current_stage)}${card("Active milestone",p.active_milestone||"-")}${card("Tasks",p.tasks_total)}${card("Agents working",working.length,working.map(a=>esc(a.title)).join(", "))}${card("Spend",money(S.cost.total_usd))}${card("Open defects",S.qa.open_defects)}</div>`;
-  h+=`<div class="split"><div><h2>Milestones</h2>`+tbl([["Milestone",r=>esc(r[0])],["Done",r=>r[1].completed+"/"+r[1].total],["",r=>bar(Math.round(100*r[1].completed/r[1].total))]],Object.entries(p.milestones).sort());
-  h+="<h2>Blockers</h2>"+tbl([["Task",r=>`<code>${esc(r.id)}</code>`],["Dept",r=>esc(r.department)],["Status",r=>badge(r.status)],["Title",r=>esc(r.title)]],p.blockers);
-  h+="<h2>Pending human approvals</h2>"+tbl([["ID",r=>`<code>${esc(r.id)}</code>`],["Kind",r=>esc(r.kind)],["Subject",r=>esc(r.subject)],["Detail",r=>esc(r.detail)]],S.vision_board.pending_approvals)+`<p class=mute>Approve: <code>python3 -m orchestrator -C &lt;repo&gt; approve &lt;ID&gt;</code></p></div><div><h2>Live activity</h2>${feed()}</div></div>`}
- if(tab=="Graphs")h+=TS?graphs():"";
- if(tab=="Org Tree")h+=orgTree();
- if(tab=="Task Tree")h+=taskTree();
- if(tab=="Dependency Graph")h+=dag();
- if(tab=="Departments")h+=tbl([["Department",r=>esc(r.name)],["Lead",r=>esc(r.lead)],["Agents",r=>r.specialists+1],["Working",r=>r.active_agents],["Done",r=>r.completed],["Pending",r=>r.pending],["Blocked",r=>r.blocked],["Rework",r=>Math.round(r.rework_rate*100)+"%"],["Spend / budget",r=>money(r.spend_usd)+" / $"+r.budget_usd],["",r=>bar(Math.min(100,Math.round(100*r.spend_usd/r.budget_usd)))]],S.departments);
- if(tab=="QA"){const q=S.qa;h+=`<div class=grid>${card("QA gate runs",q.gate_runs)}${card("Passed",q.passed)}${card("Failed",q.failed)}${card("Pass rate",q.pass_rate==null?"-":Math.round(q.pass_rate*100)+"%")}${card("Open defects",q.open_defects)}${card("Fixed + verified",q.defects_fixed)}${card("Release ready",q.release_ready?"yes":"no")}</div>`;
-  h+="<h2>Open defects by severity</h2>"+tbl([["Severity",r=>esc(r[0])],["Count",r=>r[1]]],Object.entries(q.defects_by_severity).sort());
-  SEG=[];h+=stacked("Gate decisions",Object.entries(q.gates).map(([g,dec])=>{const v={pass:0,changes:0,fail:0,other:0};Object.entries(dec).forEach(([k,c])=>v[gateOf(k)]+=c);return{label:g,v}}),Object.keys(GATE),GATE)}
- if(tab=="Agents")h+=tbl([["Agent",r=>esc(r.title)],["Dept",r=>esc(r.department)],["Status",r=>badge(r.status=="active"?"in_progress":"completed").replace(/in progress|completed/,r.status)],["Task",r=>`<code>${esc(r.current_task||"")}</code>`],["Model",r=>esc(r.models.join(", "))],["Calls",r=>r.calls],["Success",r=>Math.round(r.success_rate*100)+"%"],["Tokens",r=>num(r.tokens)],["Cost",r=>money(r.cost_usd)]],S.agents);
- if(tab=="Integration"){const i=S.integration;h+=`<div class=grid>${Object.entries(i.results).map(([k,v])=>card(k,v)).join("")||card("Integrations",0)}${card("Awaiting gates",i.awaiting_gates.length)}</div>`+"<h2>Open branches</h2>"+tbl([["Branch",r=>`<code>${esc(r)}</code>`]],i.open_branches)}
- if(tab=="Cost"){const c=S.cost;h+=`<div class=grid>${card("Total",money(c.total_usd))}${card("Budget","$"+c.budget_usd)}${card("Per completed task",c.per_completed_task==null?"-":money(c.per_completed_task))}${card("Rework",money(c.rework_usd))}${card("Calls",c.calls)}${card("Input tok",num(c.tokens.input))}${card("Output tok",num(c.tokens.output))}${card("Cache read tok",num(c.tokens.cache_read))}</div>`;
-  SEG=[];h+=`<div class=charts>${hbars("Spend by department",Object.entries(c.by_department).map(([m,v])=>({label:m,v})).sort((a,b)=>b.v-a.v),money)}${hbars("Spend by model",Object.entries(c.by_model).map(([m,v])=>({label:m,v})),money)}</div>`}
- if(tab=="Vision Board"){const v=S.vision_board;h+=`<div class=grid>${Object.entries(v.proposals).map(([k,n])=>card("Proposals "+k,n)).join("")||card("Proposals",0)}</div><p class=mute>Full text lives in the repo: vision-board/PROPOSALS.md, OPEN-QUESTIONS.md, DECISIONS.md.</p>`}
- hideTip();const sx=scrollX,sy=scrollY;m.innerHTML=h;scrollTo(sx,sy);document.getElementById("ts").textContent="updated "+new Date().toLocaleTimeString()}
-async function load(){try{const [a,b,c,d,e]=await Promise.all(["/api/summary","/api/tasks","/api/org","/api/timeseries","/api/events"].map(u=>fetch(u).then(r=>r.json())));S=a;T=b;ORG=c;TS=d;EV=e;
- for(const id of Object.keys(detail))if(open.has("t:"+id)||id==dagSel)loadDetail(id);render()}catch(e){document.getElementById("ts").textContent="offline"}}
-nav();load();setInterval(()=>{if(!document.querySelector("input:focus,select:focus"))load()},5000);
+function nav(){const live=RUNS.length,ap=S?S.vision_board.pending_approvals.length:0,pp=PROPS.filter(p=>p.status=="pending").length;const badgeFor={mission:live?`<span class="count live">${live}</span>`:"",vision:pp?`<span class="count">${pp}</span>`:"",logs:ALLRUNS.length?`<span class="count">${ALLRUNS.length}</span>`:"",tasks:T.length?`<span class="count">${T.length}</span>`:"",qa:S&&S.qa.open_defects?`<span class="count">${S.qa.open_defects}</span>`:""};
+ document.getElementById("nav").innerHTML=VIEWS.map(([g,items])=>`<div class="grp">${g}</div>`+items.map(([k,l])=>`<a class="${view==k?"on":""}" onclick="go('${k}')"><span>${l}</span>${badgeFor[k]||""}</a>`).join("")).join("")+(ap?`<div class="grp">Attention</div><a onclick="go('mission')"><span>Approvals</span><span class="count live" style="background:var(--warn);color:#000">${ap}</span></a>`:"")}
+function go(v){view=v;if(v!="departments")dept=null;try{localStorage.setItem("view",v)}catch(e){}document.getElementById("side").classList.remove("show");render();scrollTo(0,0)}
+const TITLES={mission:"Mission Control",departments:"Departments",org:"Org Tree",tasks:"Tasks",logs:"Agent Logs",qa:"QA & Gates",vision:"Vision Board",analytics:"Analytics",tokens:"Tokens & Context"};
+function render(){if(!S||!ORG)return;nav();const p=S.project;document.getElementById("pname").textContent=p.name;document.getElementById("title").textContent=TITLES[view]||"";
+ document.getElementById("health").innerHTML=`<i class="dot" style="background:var(${p.health=="green"?"--good":p.health=="amber"?"--warn":"--crit"})"></i>${esc(p.health)}`;
+ document.getElementById("spend").innerHTML=`${money(S.cost.total_usd)} spent`;const f={mission,departments,org,tasks,logs,qa,vision,analytics,tokens}[view]||mission;
+ if(document.activeElement&&document.activeElement.tagName=="INPUT"&&document.activeElement.closest("#main")){const a=document.activeElement,pos=a.selectionStart;hideTip();document.getElementById("main").innerHTML=f();const n=document.querySelector("#main input");if(n){n.focus();n.setSelectionRange(pos,pos)}}
+ else{hideTip();const sy=scrollY;document.getElementById("main").innerHTML=f();scrollTo(0,sy)}
+ document.getElementById("ts").textContent="live · "+new Date().toLocaleTimeString()}
+const J=u=>fetch(u).then(r=>r.json());
+async function load(){try{[S,T,ORG,TS,EV,RUNS,ALLRUNS,CTX,PROPS]=await Promise.all(["/api/summary","/api/tasks","/api/org","/api/timeseries","/api/events","/api/runs?active=1","/api/runs","/api/context","/api/proposals"].map(J));
+ if(dept)await loadDept();for(const id of Object.keys(detail))if(open.has("t:"+id))loadDetail(id);if(drawer&&drawer.type=="task")loadDetail(drawer.id);if(drawer&&drawer.type=="log")refreshLog();
+ if(!document.querySelector("select:focus"))render()}catch(e){document.getElementById("ts").textContent="offline — is `orch dashboard` running?"}}
+addEventListener("keydown",e=>{if(e.key=="Escape")closeDrawer()});
+load();setInterval(load,4000);
 </script></body></html>

@@ -40,13 +40,15 @@ strong = "mock-strong"
 plan = "strong"
 discovery = "strong"
 decompose = "standard"
-gate_review = "strong"
+gate_review = "standard"        # low/medium risk
+gate_review_high = "strong"     # high/critical risk
 gate_security = "strong"
 gate_qa = "standard"
 
 [budgets]
 total_usd = 400               # organization ceiling; crossing it pauses work and requests human approval
-task_usd = { cheap = 1.0, standard = 4.0, strong = 8.0 }
+task_usd = { cheap = 1.0, standard = 4.0, strong = 8.0 }      # hard cap per agent call
+estimate_usd = { cheap = 0.1, standard = 0.6, strong = 1.5 }  # reserved while a call is in flight
 
 [context]
 max_context_chars = 9000      # injected context per agent call; agents Read more on demand
@@ -61,12 +63,18 @@ high = ["dept_tests", "qa", "review", "security"]
 critical = ["dept_tests", "qa", "review", "security", "human"]
 
 # Paths that force a risk floor when touched (regex on changed file paths or task text).
+# Matched against changed file paths.
 [[risk_rules]]
-pattern = "(auth|password|secret|token|crypto|session|jwt|bcrypt|permission)"
+pattern = "(auth|password|secret|credential|crypto/|session|jwt|permission|security)"
 min_risk = "high"
 [[risk_rules]]
-pattern = "(PROJECT_VISION\\.md|\\.github/|infrastructure/|deploy)"
+pattern = "(^PROJECT_VISION\\.md$|^\\.github/)"
 min_risk = "critical"
+
+# OS sandbox for agent processes (bubblewrap). `/` read-only, private /tmp; writable: the task worktree + these.
+[sandbox]
+enabled = true
+rw = ["~/.claude", "~/.claude.json", "~/.cache", "~/.npm", "~/.local/share/uv", "~/.config/claude"]
 
 # Deterministic department test commands, run in the task worktree. Skipped (recorded) when `when` path is absent.
 [[dept_tests]]

@@ -1,18 +1,36 @@
 """Runs agents as headless Claude Code sessions (`claude -p`) confined to a task worktree.
 
-Isolation: cwd = the task's git worktree, user settings/plugins/MCP not loaded, tool allowlist per department,
-Bash restricted to an allowlist of command prefixes, hard USD budget and wall-clock timeout per call.
-Write-scope enforcement does NOT rely on this: the orchestrator diffs the worktree afterwards."""
+Isolation layers:
+  1. cwd = the task's git worktree; user settings/plugins/MCP not loaded; per-department tool allowlist;
+     Bash limited to an allowlist of command prefixes; hard USD budget and wall-clock timeout per call.
+  2. OS sandbox (bubblewrap): the whole agent process tree sees `/` read-only and a private /tmp; only the
+     worktree and the tool caches it needs are writable. The state DB, other worktrees and the main repo are
+     unreachable for writes even through python/cp/sed.
+  3. The orchestrator diffs the worktree afterwards and reverts anything outside the department's scope.
+The transcript is streamed to `call.log_path` so the dashboard can show what each agent is doing live."""
 from __future__ import annotations
 
 import json
 import os
 import shutil
+import signal
 import subprocess
+import threading
 import time
+from pathlib import Path
 
 from ..core.models import AgentResult
 from .base import AgentCall, Provider
+
+
+def bwrap_prefix(cwd: Path, rw: list[str]) -> list[str]:
+    cmd = ["bwrap", "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--tmpfs", "/tmp",
+           "--die-with-parent", "--new-session"]
+    for p in [str(cwd), *rw]:
+        p = os.path.expanduser(p)
+        if os.path.exists(p):
+            cmd += ["--bind", p, p]
+    return cmd + ["--chdir", str(cwd), "--"]
 
 
 class ClaudeCLIProvider(Provider):
@@ -27,10 +45,10 @@ class ClaudeCLIProvider(Provider):
             tools += [f"Bash({c} *)" for c in call.bash_allow] + [f"Bash({c})" for c in call.bash_allow]
         return tools
 
-    def run(self, call: AgentCall) -> AgentResult:
+    def command(self, call: AgentCall) -> list[str]:
         cmd = [self.binary, "-p", call.prompt,
                "--model", call.model,
-               "--output-format", "json",
+               "--output-format", "stream-json", "--verbose",
                "--setting-sources", "project",
                "--strict-mcp-config",
                "--no-session-persistence",
@@ -41,27 +59,68 @@ class ClaudeCLIProvider(Provider):
                "--allowedTools", *self._tools(call)]
         if call.fallback_model:
             cmd += ["--fallback-model", call.fallback_model]
+        if call.sandbox_rw is not None and shutil.which("bwrap"):
+            cmd = bwrap_prefix(Path(call.cwd), call.sandbox_rw) + cmd
+        return cmd
+
+    def run(self, call: AgentCall) -> AgentResult:
         env = dict(os.environ)
         env.update({"ECC_GATEGUARD": "off", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1", "ORCH_AGENT": call.agent_id})
         t0 = time.time()
+        log = None
+        if call.log_path:
+            Path(call.log_path).parent.mkdir(parents=True, exist_ok=True)
+            log = open(call.log_path, "a", buffering=1)
         try:
-            proc = subprocess.run(cmd, cwd=call.cwd, env=env, capture_output=True, text=True,
-                                  timeout=call.timeout_sec, stdin=subprocess.DEVNULL)
-        except subprocess.TimeoutExpired:
-            return AgentResult(False, {}, model=call.model, duration_sec=time.time() - t0,
-                               error=f"timeout after {call.timeout_sec}s", error_class="timeout")
+            proc = subprocess.Popen(self.command(call), cwd=call.cwd, env=env, stdin=subprocess.DEVNULL,
+                                    stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, start_new_session=True)
         except FileNotFoundError:
             return AgentResult(False, {}, model=call.model, error="claude CLI not found", error_class="fatal")
-        dur = time.time() - t0
+        killed = {"timeout": False}
+
+        def watchdog():
+            if proc.wait_timeout_event.wait(call.timeout_sec):
+                return
+            killed["timeout"] = True
+            try:
+                os.killpg(proc.pid, signal.SIGKILL)   # whole tree: agent + anything it spawned
+            except ProcessLookupError:
+                pass
+        proc.wait_timeout_event = threading.Event()  # type: ignore[attr-defined]
+        threading.Thread(target=watchdog, daemon=True).start()
+        result: dict = {}
+        assert proc.stdout is not None
+        for line in proc.stdout:
+            if log:
+                log.write(line)
+            line = line.strip()
+            if line.startswith("{") and '"type":"result"' in line.replace(" ", ""):
+                try:
+                    result = json.loads(line)
+                except json.JSONDecodeError:
+                    pass
+        stderr = proc.stderr.read() if proc.stderr else ""
+        proc.wait()
+        proc.wait_timeout_event.set()  # type: ignore[attr-defined]
         try:
-            data = json.loads(proc.stdout.strip().splitlines()[-1]) if proc.stdout.strip() else {}
-        except (json.JSONDecodeError, IndexError):
-            data = {}
-        if not data:
-            err = (proc.stderr or proc.stdout or "no output")[-800:]
+            os.killpg(proc.pid, signal.SIGKILL)       # reap stragglers (dev servers etc.)
+        except (ProcessLookupError, PermissionError):
+            pass
+        if log:
+            log.close()
+        dur = time.time() - t0
+        if killed["timeout"]:
+            return AgentResult(False, {}, model=call.model, duration_sec=dur,
+                               error=f"timeout after {call.timeout_sec}s", error_class="timeout")
+        if not result:
+            err = (stderr or "no output")[-800:]
             transient = any(s in err.lower() for s in ("overloaded", "rate limit", "529", "503", "timeout", "econnreset"))
             return AgentResult(False, {}, model=call.model, duration_sec=dur, error=err,
                                error_class="transient" if transient else "fatal")
+        return self.parse(result, call, dur)
+
+    @staticmethod
+    def parse(data: dict, call: AgentCall, dur: float) -> AgentResult:
         u = data.get("usage", {}) or {}
         models = list((data.get("modelUsage") or {}).keys())
         res = AgentResult(

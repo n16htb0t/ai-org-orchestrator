@@ -10,7 +10,8 @@ from ..registry.registry import Registry
 # Paths no agent may ever write: orchestration config, governance, CI policy, vision board (system-written).
 PROTECTED = [
     "orchestration/**", ".github/CODEOWNERS", ".github/workflows/orch-*.yml", ".github/scripts/**",
-    "vision-board/**", "tasks/**", ".orch/**", "PROJECT_VISION.md.lock",
+    "vision-board/**", "tasks/**", ".orch/**", "departments/*/HISTORY.md", "departments/*/BOARD.md",
+    "quality/defects/**", "quality/traceability.md",
 ]
 # PROJECT_VISION.md is product-owned, but changes force critical risk (human gate) via policy risk_rules.
 

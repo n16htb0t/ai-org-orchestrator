@@ -220,6 +220,17 @@ def cmd_task(args) -> int:
     return 0
 
 
+def cmd_proposal(args) -> int:
+    o = _orch(args)
+    if args.action == "list":
+        for p in o.store.q("SELECT * FROM proposals WHERE (? IS NULL OR status=?) ORDER BY ts", (args.status, args.status)):
+            print(f"{p['id']} {p['status']:<9} {p['department']:<16} {p['title'][:90]}")
+        return 0
+    p = o.decide_proposal(args.id, args.action == "accept", "human:cli", args.note or "", args.department)
+    print(f"{p['id']} -> {p['status']}" + (f" (task {p['task_created']})" if p.get("task_created") else ""))
+    return 0
+
+
 def cmd_events(args) -> int:
     o = _orch(args)
     rows = o.store.q("SELECT * FROM events WHERE (? IS NULL OR task_id=?) ORDER BY id DESC LIMIT ?", (args.task, args.task, args.n))
@@ -261,6 +272,9 @@ def main(argv=None) -> int:
     p.add_argument("id", nargs="?"); p.add_argument("--title"); p.add_argument("--department"); p.add_argument("--description")
     p.add_argument("--milestone"); p.add_argument("--risk", default="medium"); p.add_argument("--acceptance", action="append")
     p.set_defaults(f=cmd_task)
+    p = sub.add_parser("proposal", help="Vision Board proposals: list / accept / reject")
+    p.add_argument("action", choices=["list", "accept", "reject"]); p.add_argument("id", nargs="?")
+    p.add_argument("--status"); p.add_argument("--department"); p.add_argument("--note"); p.set_defaults(f=cmd_proposal)
     p = sub.add_parser("events"); p.add_argument("--task"); p.add_argument("-n", type=int, default=60); p.set_defaults(f=cmd_events)
     p = sub.add_parser("dashboard"); p.add_argument("--port", type=int, default=8765); p.set_defaults(f=cmd_dashboard)
     args = ap.parse_args(argv)

@@ -69,6 +69,7 @@ class Board:
         trace.sort(key=lambda r: r["requirement"])
         files["quality/traceability.md"] = "# Requirements traceability matrix\n\n" + _table(
             trace, ["requirement", "task", "title", "status", "gates"])
+        files.update(self.department_files(tasks))
         from ..dashboard.metrics import metrics
         m = metrics(self.o)
         files["tasks/STATUS.md"] = (f"# Orchestration status\n\n- Progress: {m['project']['progress_pct']}%\n"
@@ -77,6 +78,54 @@ class Board:
                                     f"- Spend: ${m['cost']['total_usd']:.2f}\n"
                                     f"- Blockers: {len(m['project']['blockers'])}\n")
         return files
+
+    def department_files(self, tasks) -> dict[str, str]:
+        """Per-department HISTORY.md (chronological record) and BOARD.md (that department's vision board)."""
+        s = self.o.store
+        out: dict[str, str] = {}
+        gates = s.q("SELECT * FROM gates ORDER BY id")
+        usage = s.q("SELECT task_id, SUM(cost_usd) c, SUM(input_tokens+output_tokens+cache_read+cache_write) t FROM usage GROUP BY task_id")
+        cost = {u["task_id"]: u for u in usage}
+        props = s.q("SELECT * FROM proposals ORDER BY ts")
+        msgs = s.q("SELECT * FROM messages ORDER BY ts")
+        defects = s.q("SELECT * FROM defects ORDER BY ts")
+        import time as _t
+        for d in self.o.registry.departments.values():
+            mine = sorted([t for t in tasks if t.department == d.id], key=lambda t: t.created_at)
+            if not mine and not any(p["department"] == d.id for p in props) and not any(
+                    m["to_dept"] == d.id or m["from_dept"] == d.id for m in msgs) and not any(g["reviewer"] in {a.id for a in d.agents} for g in gates):
+                continue
+            h = [f"# {d.name} — history", "", "Written by the orchestrator. Newest last.", ""]
+            for t in mine:
+                when = _t.strftime("%Y-%m-%d %H:%M", _t.localtime(t.created_at))
+                c = cost.get(t.id, {})
+                h += [f"## {t.id} — {t.title}", f"- {when} · milestone {t.milestone or '-'} · stage {t.stage} · agent `{t.agent or '-'}`",
+                      f"- Status **{t.status}** after {t.attempts} attempt(s) · risk {t.result.get('effective_risk', t.risk)}"
+                      f" · spend ${float(c.get('c') or 0):.3f} · {int(c.get('t') or 0):,} tokens"]
+                tg = [g for g in gates if g["task_id"] == t.id]
+                if tg:
+                    h.append("- Gates: " + "; ".join(f"a{g['attempt']} {g['gate']} {g['decision']} ({g['reviewer']})" for g in tg))
+                if t.result.get("summary"):
+                    h.append(f"- Summary: {t.result['summary'][:600]}")
+                for f in t.feedback[-3:]:
+                    h.append(f"- Feedback received: {f[:300]}")
+                h.append("")
+            reviewed = [g for g in gates if g["reviewer"] in {a.id for a in d.agents}]
+            if reviewed:
+                h += ["## Gate decisions made by this department", ""]
+                h += [f"- {g['task_id']} {g['gate']} → {g['decision']} ({g['reviewer']})" for g in reviewed]
+            out[f"departments/{d.id}/HISTORY.md"] = "\n".join(h) + "\n"
+            b = [f"# {d.name} — vision board", "", f"Lead: {d.lead.title}. Shared board: vision-board/.", ""]
+            dp = [p for p in props if p["department"] == d.id]
+            b += ["## Proposals from this department", _table(dp, ["id", "status", "title", "recommendation"])]
+            b += ["## Requests received", _table([m for m in msgs if m["to_dept"] == d.id], ["id", "from_dept", "kind", "task_id", "status", "body"])]
+            b += ["## Requests sent", _table([m for m in msgs if m["from_dept"] == d.id], ["id", "to_dept", "kind", "task_id", "status", "body"])]
+            b += ["## Defects owned", _table([x for x in defects if x["department"] == d.id], ["id", "severity", "task_id", "title", "status"])]
+            findings = [{"task": g["task_id"], "gate": g["gate"], "decision": g["decision"], "by": g["reviewer"], "notes": (g["notes"] or "")[:200]}
+                        for g in gates if any(t.id == g["task_id"] for t in mine) and g["decision"] not in ("PASS", "APPROVED", "SKIPPED")]
+            b += ["## Review findings on our work", _table(findings, ["task", "gate", "decision", "by", "notes"])]
+            out[f"departments/{d.id}/BOARD.md"] = "\n".join(b) + "\n"
+        return out
 
     def sync(self) -> None:
         self.o.git.commit_system_files(self.files(), "chore(orchestrator): sync tasks, vision board, quality registers")

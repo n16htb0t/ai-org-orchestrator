@@ -6,8 +6,10 @@ Branch `dept/<department>/<task>` may only change paths that department owns (or
 import os, re, subprocess, sys, tomllib
 
 PROTECTED = ["orchestration/**", ".github/CODEOWNERS", ".github/workflows/orch-*.yml", ".github/scripts/**",
-             "vision-board/**", "tasks/**", ".orch/**"]
-SYSTEM = ["tasks/**", "vision-board/**", "quality/defects/**", "quality/traceability.md"]
+             "vision-board/**", "tasks/**", ".orch/**", "departments/*/HISTORY.md", "departments/*/BOARD.md",
+             "quality/defects/**", "quality/traceability.md"]
+SYSTEM = ["tasks/**", "vision-board/**", "quality/defects/**", "quality/traceability.md",
+          "departments/*/HISTORY.md", "departments/*/BOARD.md"]
 
 
 def rx(glob):

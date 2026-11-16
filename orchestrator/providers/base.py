@@ -24,6 +24,8 @@ class AgentCall:
     timeout_sec: int = 1800
     purpose: str = "work"
     task_id: str | None = None
+    log_path: Path | None = None              # live transcript (JSONL) for the dashboard
+    sandbox_rw: list[str] | None = None       # when set, run confined: only these paths writable
 
 
 class Provider(ABC):

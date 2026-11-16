@@ -3,6 +3,7 @@ most relevant documents with short excerpts — never the full project history. 
 from __future__ import annotations
 
 import hashlib
+import json
 import re
 from pathlib import Path
 
@@ -26,6 +27,8 @@ class ContextBuilder:
         self.max_chars = int(c["max_context_chars"])
         self.max_summary = int(c["max_summary_chars"])
         self.excerpt = int(c["max_doc_excerpt_chars"])
+        self.hits = 0
+        self.misses = 0
 
     def _docs(self, root: Path) -> list[Path]:
         seen, out = set(), []
@@ -39,14 +42,19 @@ class ContextBuilder:
         """Cached (by content hash) token set + excerpt for a doc."""
         raw = p.read_bytes()
         h = hashlib.sha1(raw).hexdigest()[:16]
-        key = f"ctx:{p.relative_to(root)}:{h}"
+        key = f"ctx:{h}"                      # content-addressed: identical docs across worktrees share one entry
         cached = self.store.kv_get(key)
+        if cached is not None:
+            self.hits += 1
+            d = json.loads(cached)
+            return set(d["t"]), d["e"]
+        self.misses += 1
         text = raw.decode("utf-8", "replace")
-        if cached is None:
-            self.store.kv_set(key, "1")
         lines = [l for l in text.splitlines() if l.strip()]
         excerpt = "\n".join(lines[:40])[: self.excerpt]
-        return tokenize(text[:60_000]), excerpt
+        toks = tokenize(text[:60_000])
+        self.store.kv_set(key, json.dumps({"t": sorted(toks), "e": excerpt}))
+        return toks, excerpt
 
     def relevant_docs(self, task: Task, root: Path, k: int = 6) -> list[tuple[str, str]]:
         q = tokenize(f"{task.title} {task.description} {' '.join(task.acceptance)} {task.department}")

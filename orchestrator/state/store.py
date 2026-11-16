@@ -48,7 +48,19 @@ CREATE TABLE IF NOT EXISTS integrations (
   id INTEGER PRIMARY KEY AUTOINCREMENT, ts REAL, task_id TEXT, branch TEXT, result TEXT, commit_sha TEXT, notes TEXT
 );
 CREATE TABLE IF NOT EXISTS kv (key TEXT PRIMARY KEY, value TEXT, ts REAL);
+CREATE TABLE IF NOT EXISTS runs (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, task_id TEXT, agent TEXT, department TEXT, purpose TEXT, model TEXT,
+  started REAL, ended REAL, status TEXT, log_path TEXT, prompt_chars INT, error TEXT
+);
 """
+MIGRATIONS = [  # additive only; safe while an older process is still writing
+    ("defects", "attempt", "INT DEFAULT 1"),
+    ("usage", "prompt_chars", "INT DEFAULT 0"),
+    ("usage", "context_docs", "INT DEFAULT 0"),
+    ("proposals", "decided_by", "TEXT"),
+    ("proposals", "decision_note", "TEXT"),
+    ("proposals", "task_created", "TEXT"),
+]
 
 
 class Store:
@@ -62,6 +74,10 @@ class Store:
         self.db.execute("PRAGMA journal_mode=WAL")
         self.db.execute("PRAGMA busy_timeout=10000")
         self.db.executescript(SCHEMA)
+        for table, col, decl in MIGRATIONS:
+            cols = {r[1] for r in self.db.execute(f"PRAGMA table_info({table})")}
+            if col not in cols:
+                self.db.execute(f"ALTER TABLE {table} ADD COLUMN {col} {decl}")
 
     # -- low level -------------------------------------------------------------
     def q(self, sql: str, args: Iterable[Any] = ()) -> list[dict[str, Any]]:
@@ -122,11 +138,24 @@ class Store:
             return self.q("SELECT * FROM gates WHERE task_id=? ORDER BY id", (task_id,))
         return self.q("SELECT * FROM gates WHERE task_id=? AND attempt=? ORDER BY id", (task_id, attempt))
 
-    def record_usage(self, task_id: str | None, agent: str, department: str, purpose: str, r: Any) -> None:
+    def record_usage(self, task_id: str | None, agent: str, department: str, purpose: str, r: Any,
+                     prompt_chars: int = 0, context_docs: int = 0) -> None:
         self.x("INSERT INTO usage(ts,task_id,agent,department,purpose,model,input_tokens,output_tokens,cache_read,"
-               "cache_write,cost_usd,duration_sec,success) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+               "cache_write,cost_usd,duration_sec,success,prompt_chars,context_docs) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                (now(), task_id, agent, department, purpose, r.model, r.input_tokens, r.output_tokens,
-                r.cache_read_tokens, r.cache_write_tokens, r.cost_usd, r.duration_sec, int(r.ok)))
+                r.cache_read_tokens, r.cache_write_tokens, r.cost_usd, r.duration_sec, int(r.ok),
+                prompt_chars, context_docs))
+
+    def start_run(self, task_id: str, agent: str, department: str, purpose: str, model: str, log_path: str,
+                  prompt_chars: int) -> int:
+        with self._lock:
+            cur = self.db.execute("INSERT INTO runs(task_id,agent,department,purpose,model,started,status,log_path,"
+                                  "prompt_chars) VALUES(?,?,?,?,?,?,?,?,?)",
+                                  (task_id, agent, department, purpose, model, now(), "running", log_path, prompt_chars))
+            return int(cur.lastrowid)
+
+    def end_run(self, run_id: int, ok: bool, error: str | None) -> None:
+        self.x("UPDATE runs SET ended=?, status=?, error=? WHERE id=?", (now(), "ok" if ok else "failed", error, run_id))
 
     def spend(self, department: str | None = None) -> float:
         if department:
@@ -137,19 +166,20 @@ class Store:
 
     def add_message(self, from_dept: str, to_dept: str, kind: str, task_id: str | None, body: dict) -> str:
         mid = new_id("MSG")
-        self.x("INSERT INTO messages VALUES(?,?,?,?,?,?,?,?)",
+        self.x("INSERT INTO messages(id,ts,from_dept,to_dept,kind,task_id,body,status) VALUES(?,?,?,?,?,?,?,?)",
                (mid, now(), from_dept, to_dept, kind, task_id, json.dumps(body), "open"))
         self.event("message", task_id, from_dept, to=to_dept, kind=kind, id=mid)
         return mid
 
-    def add_defect(self, task_id: str, department: str, d: dict) -> str:
+    def add_defect(self, task_id: str, department: str, d: dict, attempt: int = 1) -> str:
         did = new_id("DEF")
         sev = d.get("severity", "P2")
-        self.x("INSERT INTO defects VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        self.x("INSERT INTO defects(id,ts,task_id,department,severity,title,environment,steps,expected,actual,evidence,"
+               "requirement,status,verification,attempt) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                (did, now(), task_id, department, sev if sev in ("P0", "P1", "P2", "P3", "P4") else "P2",
                 d.get("title", "")[:300], d.get("environment", "task worktree"), d.get("steps", ""),
                 d.get("expected", ""), d.get("actual", ""), d.get("evidence", ""), d.get("requirement", ""),
-                "open", ""))
+                "open", "", attempt))
         self.event("defect", task_id, "qa", id=did, severity=sev)
         return did
 
@@ -158,7 +188,7 @@ class Store:
         if existing:
             return existing[0]["id"]
         aid = new_id("APR")
-        self.x("INSERT INTO approvals VALUES(?,?,?,?,?,?,?,?,?)",
+        self.x("INSERT INTO approvals(id,ts,kind,subject,detail,status,decided_at,decided_by,note) VALUES(?,?,?,?,?,?,?,?,?)",
                (aid, now(), kind, subject, detail, "pending", None, None, None))
         self.event("approval_requested", None, "orchestrator", id=aid, kind=kind, subject=subject)
         return aid
@@ -177,7 +207,8 @@ class Store:
 
     def add_proposal(self, department: str, task_id: str | None, p: dict) -> str:
         pid = new_id("PROP")
-        self.x("INSERT INTO proposals VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        self.x("INSERT INTO proposals(id,ts,department,task_id,title,problem,recommendation,evidence,impact,cost,risks,"
+               "dependencies,status) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
                (pid, now(), department, task_id, p.get("title", "")[:200], p.get("problem", ""),
                 p.get("recommendation", ""), p.get("evidence", ""), p.get("impact", ""), p.get("cost", ""),
                 p.get("risks", ""), p.get("dependencies", ""), "pending"))

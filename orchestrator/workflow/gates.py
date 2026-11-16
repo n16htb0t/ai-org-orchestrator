@@ -40,11 +40,10 @@ class GatePipeline:
     # -- risk ------------------------------------------------------------------
     def effective_risk(self, task: Task, changed: list[str]) -> str:
         risk = risk_max(task.risk, self.o.registry.dept(task.department).min_risk)
-        hay = " ".join(changed) + " " + task.title + " " + task.description
+        # Rules match the files actually changed (not prose), so "crypto token" in a title doesn't force
+        # an expensive security review, while touching auth/ or .github/ always does.
         for rule in self.o.policy.get("risk_rules", []):
-            pat = rule["pattern"]
-            target = " ".join(changed) if "\\." in pat or "/" in pat else hay
-            if re.search(pat, target, re.I):
+            if any(re.search(rule["pattern"], p, re.I) for p in changed):
                 risk = risk_max(risk, rule["min_risk"])
         return risk
 
@@ -122,7 +121,7 @@ class GatePipeline:
             if any(i.get("severity") in ("P0", "P1") for i in issues):
                 decision = "FAIL"          # release-gate rule: no unresolved P0/P1
             for i in issues:
-                self.o.store.add_defect(task.id, task.department, i)
+                self.o.store.add_defect(task.id, task.department, i, attempt)
         if role == "security" and any(i.get("severity") in ("P0", "P1") for i in issues):
             decision = "REJECTED"
         return GateOutcome(role, decision, agent.id, out.get("summary", "")[:3000], issues)

@@ -86,7 +86,7 @@ exclude = ["shared/specifications/design/**", "shared/specifications/security/**
 tier = "strong"
 budget_usd = 30
 min_risk = "medium"
-tools = ["Read", "Write", "Edit", "Glob", "Grep"]
+tools = ["Read", "Write", "Edit", "Glob", "Grep", "Bash"]
 
 [[department]]
 id = "ux-design"

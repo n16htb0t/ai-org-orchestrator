@@ -1,0 +1,157 @@
+"""Regression tests for the QA audit findings (defect honesty, merged follow-ups, sandbox, budgets, proposals...)."""
+import os
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from orchestrator.providers.claude_cli import bwrap_prefix
+
+from conftest import done, show, write
+
+BE = "project-source/backend/app/service.py"
+
+
+def add(o, **kw):
+    base = dict(title="Build service", department="backend", milestone="M1", risk="medium", complexity=2, acceptance=["ok"])
+    base.update(kw)
+    return o.create_task(**base)
+
+
+def test_defects_from_passing_attempt_stay_open_and_go_to_follow_up(org):
+    o, mock = org
+    mock.on(lambda c: c.purpose == "work" and c.department == "backend", lambda c: (write(c, BE), done())[1])
+    mock.on(lambda c: c.purpose == "gate_qa", lambda c: {"decision": "PASS", "summary": "ok", "issues": [
+        {"severity": "P3", "title": "Missing docstring", "detail": "d"}]})
+    t = add(o)
+    o.run(milestone=None, max_tasks=1)
+    d = o.store.q("SELECT status FROM defects")
+    assert [r["status"] for r in d] == ["open"]                     # not falsely "fixed"
+    fu = [x for x in o.store.tasks() if x.title.startswith("Follow-up:")]
+    assert len(fu) == 1 and "Missing docstring" in fu[0].description and fu[0].stage == o.store.get_task(t.id).stage
+
+
+def test_review_and_security_findings_merge_into_one_follow_up(org):
+    o, mock = org
+    mock.on(lambda c: c.purpose == "work" and c.department == "backend",
+            lambda c: (write(c, "project-source/backend/app/auth/session.py"), done())[1])   # path -> high risk
+    mock.on(lambda c: c.purpose == "gate_review", lambda c: {"decision": "APPROVED_WITH_CHANGES", "summary": "s",
+                                                             "issues": [{"severity": "P3", "title": "Rename var", "detail": "d"}]})
+    mock.on(lambda c: c.purpose == "gate_security", lambda c: {"decision": "APPROVED_WITH_CHANGES", "summary": "s",
+                                                               "issues": [{"severity": "P2", "title": "Add rate limit", "detail": "d"}]})
+    add(o, title="Sessions")
+    o.run(max_tasks=1)
+    fu = [x for x in o.store.tasks() if x.title.startswith("Follow-up:")]
+    assert len(fu) == 1
+    assert "Rename var" in fu[0].description and "Add rate limit" in fu[0].description
+    assert any(c.purpose == "gate_security" for c in mock.calls)
+
+
+def test_risk_rules_use_paths_not_prose(org):
+    o, mock = org
+    mock.on(lambda c: c.purpose == "work", lambda c: (write(c, BE), done())[1])
+    add(o, title="Track crypto token mentions", risk="low")
+    o.run(max_tasks=1)
+    assert not any(c.purpose == "gate_security" for c in mock.calls)
+    review = [c for c in mock.calls if c.purpose == "gate_review"][0]
+    assert review.model == "mock-standard"                           # medium risk -> standard reviewer
+
+
+def test_live_runs_and_context_stats_recorded(org):
+    o, mock = org
+    mock.on(lambda c: c.purpose == "work", lambda c: (write(c, BE), done())[1])
+    t = add(o)
+    o.run(max_tasks=1)
+    runs = o.store.q("SELECT * FROM runs WHERE task_id=?", (t.id,))
+    assert runs and all(r["status"] == "ok" and r["ended"] for r in runs)
+    assert all(f"/.orch/logs/{t.id}/" in r["log_path"] for r in runs)
+    assert o.store.q("SELECT MIN(prompt_chars) m FROM usage")[0]["m"] > 100
+    assert mock.calls[0].sandbox_rw is not None or shutil.which("bwrap") is None
+
+
+def test_parallel_calls_cannot_overshoot_department_budget(org):
+    o, mock = org
+    o.policy["budgets"]["estimate_usd"] = {"cheap": 0.5, "standard": 0.5, "strong": 0.5}
+    o.registry.dept("backend").budget_usd = 0.6                      # room for one in-flight call only
+    o.ex["max_parallel"] = 2
+    import threading
+    gate = threading.Event()
+
+    def slow(c):
+        gate.wait(2)
+        write(c, f"project-source/backend/app/{c.task_id}.py")
+        return done()
+    mock.on(lambda c: c.purpose == "work", slow)
+    add(o, title="one", risk="low"); add(o, title="two", risk="low")
+    threading.Timer(0.5, gate.set).start()
+    o.run(max_tasks=2)
+    st = sorted(t.status for t in o.store.tasks(department="backend"))
+    assert "blocked" in st
+
+
+def test_proposal_accept_creates_task_and_reject_does_not(org):
+    o, _ = org
+    p1 = o.store.add_proposal("research", None, {"title": "Use Jetstream for Bluesky", "problem": "p", "recommendation": "r"})
+    p2 = o.store.add_proposal("research", None, {"title": "Rewrite in Go", "problem": "p", "recommendation": "r"})
+    a = o.decide_proposal(p1, True, "human:test", department="backend")
+    r = o.decide_proposal(p2, False, "human:test")
+    assert a["status"] == "accepted" and o.store.get_task(a["task_created"]).department == "backend"
+    assert r["status"] == "rejected" and not r["task_created"]
+
+
+def test_board_writes_department_history_and_board(org):
+    o, mock = org
+    mock.on(lambda c: c.purpose == "work", lambda c: (write(c, BE), done("made service"))[1])
+    add(o)
+    o.run()
+    hist = show(o, "integration", "departments/backend/HISTORY.md")
+    board = show(o, "integration", "departments/backend/BOARD.md")
+    assert "Build service" in hist and "made service" in hist
+    assert "# Backend Development" in board
+
+
+def test_context_cache_is_content_addressed(org):
+    o, _ = org
+    (o.repo / "PROJECT_REQUIREMENTS.md").write_text("REQ-001 health endpoint\n")
+    t = add(o, title="health endpoint")
+    o.ctx.build(t, o.repo, [])
+    misses = o.ctx.misses
+    o.ctx.build(t, o.repo, [])
+    assert o.ctx.misses == misses and o.ctx.hits > 0
+
+
+@pytest.mark.skipif(not shutil.which("bwrap"), reason="bubblewrap not installed")
+def test_sandbox_confines_writes_to_worktree(tmp_path):
+    wt = tmp_path / "wt"; wt.mkdir()
+    outside = Path(__file__).parent / ".sandbox_probe.txt"   # outside /tmp (the sandbox's private tmpfs)
+    outside.unlink(missing_ok=True)
+    script = f"open('inside.txt','w').write('a'); open({str(outside)!r},'w').write('b')"
+    p = subprocess.run([*bwrap_prefix(wt, []), "python3", "-c", script], cwd=wt, capture_output=True, text=True)
+    if "setgroups" in p.stderr or "userns" in p.stderr.lower() or "Operation not permitted" in p.stderr:
+        pytest.skip("user namespaces unavailable here")
+    assert (wt / "inside.txt").exists()
+    assert not outside.exists() and p.returncode != 0 and "Read-only file system" in p.stderr
+
+
+def test_restart_during_gates_resumes_gates_without_redoing_work(org):
+    o, mock = org
+    mock.on(lambda c: c.purpose == "work", lambda c: (write(c, BE), done())[1])
+    t = add(o)
+    # simulate: work done + committed, process died while gates ran
+    t.branch = f"dept/backend/{t.id}"
+    wt = o.git.worktree(t.id, t.branch)
+    (wt / BE).parent.mkdir(parents=True, exist_ok=True); (wt / BE).write_text("done\n")
+    t.attempts = 1
+    t.result["work_sha"] = o.git.commit_all(wt, "work", "dev")
+    o.store.save_task(t)
+    o.store.set_status(t, "review")
+    (wt / "quality").mkdir(exist_ok=True); (wt / "quality/half-written.md").write_text("partial")
+    from orchestrator.core.engine import Orchestrator
+    o2 = Orchestrator(o.repo, provider=mock, policy=o.policy); o2.log = lambda m: None
+    o2.run()
+    t2 = o2.store.get_task(t.id)
+    assert t2.status == "completed" and t2.attempts == 1
+    assert not [c for c in mock.calls if c.purpose == "work"]           # agent work not repeated
+    assert show(o2, "integration", BE) == "done"
+    assert show(o2, "integration", "quality/half-written.md") == ""
