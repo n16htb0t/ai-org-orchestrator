@@ -63,7 +63,10 @@ class Orchestrator:
         self.ctx = ContextBuilder(self.store, self.policy)
         self.gates = GatePipeline(self)
         self.board = Board(self)
-        self.provider = provider or get_provider(self.policy["routing"]["provider"])
+        # An explicit instance serves every department (no failover); otherwise providers come from the registry.
+        from ..providers.base import ProviderPool
+        self.providers = ProviderPool(self.policy, fixed=provider)
+        self.provider = provider or self.providers.get(self.router.provider)
         self.ex = self.policy["execution"]
         self.project_name = self.store.kv_get("project_name") or self.repo.name
         self.preauth: set[str] = set(json.loads(self.store.kv_get("preauth") or "[]"))
@@ -161,35 +164,54 @@ class Orchestrator:
         ctx_docs = prompt.count("\n### ")
         retries = int(self.ex["transient_retries"])
         res: AgentResult | None = None
-        for i in range(retries + 2):
-            self.log(f"{task.id} {purpose:<13} {agent.display} ({call.model})")
-            run_id = self.store.start_run(task.id, agent.id, dept.id, purpose, call.model, str(log_path), len(call.prompt))
-            run_ref["id"] = run_id
-            res = self.provider.run(call)
-            self.store.end_run(run_id, res.ok, res.error)
-            self.store.record_usage(task.id, agent.id, dept.id, purpose, res, len(call.prompt), ctx_docs)
-            if self.control.stop_requested(task.id):
-                raise TaskStopped(task.id)
-            if not res.ok and res.error_class == "quota":
-                self.control.pause_for_quota(res.error or "")
-                raise QuotaPause(res.error or "usage limit")
-            if res.ok:
-                return res
-            self.store.event("agent_failure", task.id, agent.id, purpose=purpose, error=res.error,
-                             error_class=res.error_class, attempt=i + 1)
-            if res.error_class == "transient" and i < retries:
-                time.sleep(float(self.ex["backoff_base_sec"]) * (2 ** i))
-                continue
-            if res.error_class in ("transient", "timeout") and i >= retries:
-                alt = self.router.downgrade(route)       # alternative model routing
-                if alt and i == retries:
-                    call.model, call.fallback_model, call.budget_usd = alt.model, None, alt.budget_usd
-                    self.store.event("model_reroute", task.id, agent.id, model=alt.model)
+        # Provider for this department (override, else default), then the failover list. An explicit provider
+        # instance (tests, embedding) serves everything without failover.
+        fixed = self.providers.fixed is not None
+        chain = [self.router.provider] if fixed else self.router.provider_chain(dept.id)
+        for pi, pname in enumerate(chain):
+            last = pi == len(chain) - 1
+            provider = self.provider if fixed else self.providers.get(pname)
+            proute = route if fixed else self.router.for_provider(route, pname)
+            call.model, call.fallback_model, call.budget_usd = proute.model, proute.fallback, proute.budget_usd
+            call.prompt = prompt
+            for i in range(retries + 2):
+                self.log(f"{task.id} {purpose:<13} {agent.display} ({call.model if fixed else pname + ':' + call.model})")
+                run_id = self.store.start_run(task.id, agent.id, dept.id, purpose, call.model, str(log_path), len(call.prompt))
+                run_ref["id"] = run_id
+                res = provider.run(call)
+                self.store.end_run(run_id, res.ok, res.error)
+                self.store.record_usage(task.id, agent.id, dept.id, purpose, res, len(call.prompt), ctx_docs)
+                if self.control.stop_requested(task.id):
+                    raise TaskStopped(task.id)
+                if not res.ok and res.error_class == "quota":
+                    if not last:
+                        break                                # another provider may still have capacity
+                    self.control.pause_for_quota(res.error or "")
+                    raise QuotaPause(res.error or "usage limit")
+                if res.ok:
+                    return res
+                self.store.event("agent_failure", task.id, agent.id, purpose=purpose, error=res.error,
+                                 error_class=res.error_class, attempt=i + 1, provider=pname)
+                if res.error_class == "fatal" and not last:
+                    break
+                if res.error_class == "transient" and i < retries:
+                    time.sleep(float(self.ex["backoff_base_sec"]) * (2 ** i))
                     continue
-            if res.error_class == "invalid_output" and i == 0:
-                call.prompt = prompt + "\n\nIMPORTANT: you must finish by returning the structured JSON result."
-                continue
-            break
+                if res.error_class in ("transient", "timeout") and i >= retries:
+                    alt = self.router.downgrade(proute)      # alternative model routing
+                    if alt and i == retries:
+                        call.model, call.fallback_model, call.budget_usd = alt.model, None, alt.budget_usd
+                        self.store.event("model_reroute", task.id, agent.id, model=alt.model)
+                        continue
+                if res.error_class == "invalid_output" and i == 0:
+                    call.prompt = prompt + "\n\nIMPORTANT: you must finish by returning the structured JSON result."
+                    continue
+                break
+            if last or res is None or res.error_class not in ("fatal", "quota", "transient"):
+                return res  # type: ignore[return-value]
+            self.store.event("provider_failover", task.id, agent.id, purpose=purpose, error_class=res.error_class,
+                             error=(res.error or "")[:300], from_provider=pname, to_provider=chain[pi + 1])
+            self.log(f"{task.id} provider {pname} failed ({res.error_class}); failing over to {chain[pi + 1]}")
         return res  # type: ignore[return-value]
 
     # ------------------------------------------------------------------ tasks
