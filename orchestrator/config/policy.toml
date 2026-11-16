@@ -35,7 +35,8 @@ sync = true                       # PRs per task, issues for defects/requests/qu
 push = true
 poll_sec = 30
 ci_gate = true                    # wait for GitHub Actions on each task branch; failures go back to the owner
-ci_timeout_min = 20               # no checks reported by then = SKIPPED (repo without CI)
+ci_timeout_min = 20               # max wait for running checks
+ci_start_grace_sec = 180          # no workflow run started by then = SKIPPED (Actions off/limited, or no CI)
 
 [notify]
 url = ""                          # ntfy topic URL or Discord/Slack/generic webhook (or env ORCH_NOTIFY_URL)

@@ -310,3 +310,13 @@ def test_revert_merged_task_and_forecast(org):
     add(o, title="Another")
     f = o.forecast()
     assert f["open_tasks"] == 2 and f["est_cost_usd"] > 0
+
+
+def test_ci_gate_skips_quickly_when_no_run_starts(org, monkeypatch):
+    o, _ = org
+    o.prs.enabled = True; o.prs._repo = "x/y"
+    o.policy.setdefault("github", {})["ci_start_grace_sec"] = 0
+    monkeypatch.setattr(o.prs, "api", lambda m, path, body=None: {"check_runs": []} if "check-runs" in path else {"total_count": 0})
+    t0 = time.time()
+    decision, why = o.prs.ci_status("abc123", timeout_sec=600, poll_sec=0.01)
+    assert decision == "SKIPPED" and "no CI run started" in why and time.time() - t0 < 5

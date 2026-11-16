@@ -263,7 +263,9 @@ class GitHubSync:
         """Wait for GitHub check runs on `sha`. Returns (PASS|FAIL|SKIPPED, details). SKIPPED = no checks reported."""
         if not self.active():
             return "SKIPPED", "no GitHub remote"
-        deadline, seen = time.time() + timeout_sec, False
+        started = time.time()
+        deadline, seen = started + timeout_sec, False
+        grace = float(self.o.policy.get("github", {}).get("ci_start_grace_sec", 180))
         while True:
             res = self.api("GET", f"commits/{sha}/check-runs?per_page=100") or {}
             runs = res.get("check_runs", []) if isinstance(res, dict) else []
@@ -274,6 +276,11 @@ class GitHubSync:
                 if not bad:
                     return "PASS", ", ".join(f"{r['name']}: {r['conclusion']}" for r in runs)
                 return "FAIL", self._failure_details(bad)
+            if not seen and time.time() > started + grace:
+                runs_started = self.api("GET", f"actions/runs?head_sha={sha}&per_page=5") or {}
+                if not (isinstance(runs_started, dict) and runs_started.get("total_count")):
+                    return "SKIPPED", (f"no CI run started for {sha[:10]} within {int(grace)}s — check that GitHub "
+                                       "Actions can run for this repo (billing/limits) and that workflows trigger on dept/**")
             if time.time() > deadline:
                 return ("FAIL", "CI still running at timeout: " + ", ".join(r["name"] for r in pending)) if seen \
                     else ("SKIPPED", "no CI checks reported for this commit")
