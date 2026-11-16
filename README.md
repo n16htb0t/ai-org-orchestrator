@@ -13,7 +13,7 @@ Zero runtime dependencies (Python ≥ 3.11 stdlib). Agents run as headless Claud
 so no API key is needed when Claude Code is logged in. `anthropic-api` and `mock` providers are included.
 
 Docs: [User guide](docs/USER_GUIDE.md) · [Architecture](docs/ARCHITECTURE.md) · [Providers](docs/PROVIDERS.md) ·
-[Skills](docs/SKILLS.md) · [Competitive analysis](docs/COMPETITIVE_ANALYSIS.md)
+[Skills](docs/SKILLS.md · [User stories (status)](docs/USER_STORIES.md)) · [Competitive analysis](docs/COMPETITIVE_ANALYSIS.md)
 
 ## Features
 

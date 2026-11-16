@@ -156,3 +156,28 @@ def test_restart_during_gates_resumes_gates_without_redoing_work(org):
     assert not [c for c in mock.calls if c.purpose == "work"]           # agent work not repeated
     assert show(o2, "integration", BE) == "done"
     assert show(o2, "integration", "quality/half-written.md") == ""
+
+
+@pytest.mark.skipif(not shutil.which("bwrap"), reason="bubblewrap not installed")
+def test_sandbox_hides_secret_dirs(tmp_path):
+    secret_dir = Path.home() / ".orch-test-secret"
+    secret_dir.mkdir(exist_ok=True)
+    (secret_dir / "key").write_text("TOPSECRET")
+    wt = tmp_path / "wt"; wt.mkdir()
+    try:
+        p = subprocess.run([*bwrap_prefix(wt, ["!~/.orch-test-secret"]), "python3", "-c",
+                            f"import os;print(os.listdir({str(secret_dir)!r}))"], cwd=wt, capture_output=True, text=True)
+        if "setgroups" in p.stderr or "Operation not permitted" in p.stderr:
+            pytest.skip("user namespaces unavailable here")
+        assert p.stdout.strip() == "[]"                                   # directory exists but is empty
+    finally:
+        (secret_dir / "key").unlink(); secret_dir.rmdir()
+
+
+def test_departments_get_secret_hiding_except_gh_scouts(org):
+    o, _ = org
+    o.sandbox_rw = ["~/.claude"]
+    be = o.sandbox_for(o.registry.dept("backend"))
+    ci = o.sandbox_for(o.registry.dept("competitive-intelligence"))
+    assert "!~/.ssh" in be and "!~/.config/gh" in be
+    assert "!~/.ssh" in ci and "!~/.config/gh" not in ci

@@ -24,9 +24,18 @@ from .base import AgentCall, Provider
 
 
 def bwrap_prefix(cwd: Path, rw: list[str]) -> list[str]:
+    """`/` read-only + private /tmp; entries in `rw` are writable; entries starting with "!" are HIDDEN (emptied):
+    secrets such as ~/.ssh, cloud credentials and tokens are invisible to agents, not merely read-only."""
     cmd = ["bwrap", "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--tmpfs", "/tmp",
            "--die-with-parent", "--new-session"]
-    for p in [str(cwd), *rw]:
+    for p in rw:
+        if p.startswith("!"):
+            h = os.path.expanduser(p[1:])
+            if os.path.isdir(h):
+                cmd += ["--tmpfs", h]
+            elif os.path.exists(h):
+                cmd += ["--ro-bind", "/dev/null", h]
+    for p in [str(cwd), *(x for x in rw if not x.startswith("!"))]:
         p = os.path.expanduser(p)
         if os.path.exists(p):
             cmd += ["--bind", p, p]

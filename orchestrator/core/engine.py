@@ -96,11 +96,20 @@ class Orchestrator:
         self.sandbox_rw: list[str] | None = (list(sb.get("rw", [])) if sb.get("enabled", True) and shutil.which("bwrap")
                                              else None)
 
+    def sandbox_for(self, dept: Department) -> list[str] | None:
+        """Writable paths + hidden secret paths for this department's agents (None = no OS sandbox)."""
+        if self.sandbox_rw is None:
+            return None
+        hide = list(self.policy.get("sandbox", {}).get("hide", []))
+        if any(c.startswith("gh ") for c in dept.bash_extra):        # read-only GitHub scouting needs the gh token
+            hide = [h for h in hide if "/.config/gh" not in h]
+        return self.sandbox_rw + ["!" + h for h in hide]
+
     # ------------------------------------------------------------------ humans & roles
     ROLE_ACTIONS = {
         "owner": {"*"},
         "maintainer": {"approve", "changes", "hold", "unhold", "note", "answer", "stop", "retry", "unblock",
-                       "pause", "resume", "directive", "memory", "task"},
+                       "pause", "resume", "directive", "memory", "task", "revert"},
         "reviewer": {"approve", "changes", "hold", "unhold", "note", "answer"},
         "observer": set(),
     }
@@ -192,7 +201,7 @@ class Orchestrator:
                          model=route.model, fallback_model=route.fallback, schema=schema, tools=tools or dept.tools,
                          bash_allow=self.policy.get("agent_bash_allow", {}).get("commands", []) + dept.bash_extra,
                          budget_usd=route.budget_usd, timeout_sec=int(self.ex["agent_timeout_sec"]),
-                         purpose=purpose, task_id=task.id, log_path=log_path, sandbox_rw=self.sandbox_rw)
+                         purpose=purpose, task_id=task.id, log_path=log_path, sandbox_rw=self.sandbox_for(dept))
         run_ref: dict = {}
         call.on_start = lambda pid: self.store.set_run_pid(run_ref["id"], pid) if "id" in run_ref else None
         ctx_docs = prompt.count("\n### ")
@@ -445,6 +454,55 @@ class Orchestrator:
         if mem:
             parts.append(mem)
         return ("\n\n" + "\n\n".join(parts)) if parts else ""
+
+    # ------------------------------------------------------------- undo & forecast
+    def revert_task(self, task_id: str, by: str, reason: str = "") -> str:
+        """Undo a merged task: revert its integration merge on `integration` and reopen it with the reason as feedback."""
+        rows = self.store.q("SELECT commit_sha FROM integrations WHERE task_id=? AND result='merged' ORDER BY id DESC LIMIT 1",
+                            (task_id,))
+        if not rows:
+            raise ValueError(f"{task_id} has no merged integration to revert")
+        sha = rows[0]["commit_sha"]
+        with self.merge_lock, self.git.lock:
+            wt = self.git.worktree("_revert", "orch/revert")
+            self.git.run("reset", "-q", "--hard", self.git.int_ref, "--", cwd=wt)
+            parents = self.git.run("rev-list", "--parents", "-n", "1", sha, cwd=wt).split()
+            args = ["revert", "--no-edit"] + (["-m", "1"] if len(parents) > 2 else []) + [sha]
+            self.git.run(*args, cwd=wt, identity="AI Orchestrator")
+            new = self.git.sha("HEAD", cwd=wt)
+            self.git.ff_integration(new)
+        t = self.store.get_task(task_id)
+        t.feedback.append(f"{by.removeprefix('human:')} reverted your merged work: {reason or 'no reason given'}. "
+                          "Redo it addressing this.")
+        t.result.pop("work_sha", None)
+        t.attempts = 0
+        self.store.save_task(t)
+        self.store.set_status(t, "assigned", actor=by, reason=f"reverted: {reason}"[:300])
+        self.store.event("reverted", task_id, by, merge=sha, revert=new)
+        self.push(self.git.integration)
+        return new
+
+    def forecast(self, milestone: str | None = None) -> dict:
+        """Cost/time estimate for the remaining work from this project's own history (falls back to org-wide averages)."""
+        done = self.store.q("SELECT t.department d, COALESCE(SUM(u.cost_usd),0) c, MIN(u.ts) a, MAX(u.ts) b "
+                            "FROM tasks t JOIN usage u ON u.task_id=t.id WHERE t.status='completed' AND t.kind='work' "
+                            "GROUP BY t.id")
+        per_dept: dict[str, list] = {}
+        for r in done:
+            per_dept.setdefault(r["d"], []).append((r["c"], (r["b"] or 0) - (r["a"] or 0)))
+        allc = [c for v in per_dept.values() for c, _ in v]
+        alld = [d for v in per_dept.values() for _, d in v]
+        avg_c = sum(allc) / len(allc) if allc else 1.5
+        avg_d = sum(alld) / len(alld) if alld else 600
+        open_ = [t for t in self.store.tasks() if t.kind == "work" and t.status not in ("completed", "cancelled", "delegated")
+                 and (not milestone or t.milestone == milestone)]
+        cost = sum((sum(c for c, _ in per_dept[t.department]) / len(per_dept[t.department]))
+                   if t.department in per_dept else avg_c for t in open_)
+        par = max(1, int(self.ex["max_parallel"]))
+        return {"open_tasks": len(open_), "est_cost_usd": round(cost, 2),
+                "est_hours": round(len(open_) * avg_d / par / 3600, 1),
+                "basis": f"{len(allc)} completed tasks (avg ${avg_c:.2f}, {avg_d / 60:.0f} min each), {par} in parallel",
+                "remaining_budget_usd": round(self.total_budget() - self.store.spend(), 2)}
 
     # ------------------------------------------------------------- best-of-N
     def _best_of_n_applies(self, task: Task, attempt: int) -> bool:

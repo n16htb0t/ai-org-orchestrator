@@ -295,3 +295,18 @@ def test_humans_roles_and_permissions(org):
     o.prs.comment = lambda *a: None
     assert o.prs.apply_command(9, "/hold", o.human_by("priya")) == 1
     assert any(e["actor"] == "human:Priya" for e in o.store.q("SELECT actor FROM events WHERE type='github_command'"))
+
+
+def test_revert_merged_task_and_forecast(org):
+    o, mock = org
+    work_ok(mock)
+    t = add(o)
+    o.run()
+    assert show(o, "integration", BE) == "x = 1"
+    o.revert_task(t.id, "human:You", "wrong approach")
+    assert show(o, "integration", BE) == ""
+    t2 = o.store.get_task(t.id)
+    assert t2.status == "assigned" and "wrong approach" in t2.feedback[-1]
+    add(o, title="Another")
+    f = o.forecast()
+    assert f["open_tasks"] == 2 and f["est_cost_usd"] > 0

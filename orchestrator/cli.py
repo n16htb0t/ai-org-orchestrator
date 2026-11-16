@@ -33,7 +33,7 @@ def human_id(o) -> str:
 CMD_ACTION = {"pause": "pause", "resume": "resume", "stop": "stop", "retry": "retry", "unblock": "unblock",
               "cancel": "cancel", "note": "note", "directive": "directive", "answer": "answer", "memory": "memory",
               "override": "override", "staff": "org", "skill": "org", "release": "release", "changes": "changes",
-              "run": "task", "plan": "task", "scout": "task", "task": "task", "build": "org", "proposal": "task"}
+              "run": "task", "plan": "task", "revert": "revert", "scout": "task", "task": "task", "build": "org", "proposal": "task"}
 
 
 def cmd_init(args) -> int:
@@ -349,6 +349,21 @@ def cmd_eval(args) -> int:
         rc |= 0 if rec["pass_rate"] == 1.0 else 1
     print(f"results appended to {results}")
     return rc
+
+
+def cmd_revert(args) -> int:
+    o = _orch(args)
+    sha = o.revert_task(args.id, human_id(o), args.reason or "")
+    print(f"{args.id}: merge reverted on {o.git.integration} @ {sha[:10]}; task reopened with your reason as feedback")
+    return 0
+
+
+def cmd_forecast(args) -> int:
+    o = _orch(args)
+    f = o.forecast(args.milestone)
+    print(f"{f['open_tasks']} open tasks{' in ' + args.milestone if args.milestone else ''}: ~${f['est_cost_usd']:.2f}, "
+          f"~{f['est_hours']} h  (basis: {f['basis']}; budget left ${f['remaining_budget_usd']:.2f})")
+    return 0
 
 
 def cmd_events(args) -> int:
@@ -676,6 +691,10 @@ def main(argv=None) -> int:
     p = sub.add_parser("proposal", help="Vision Board proposals: list / accept / reject")
     p.add_argument("action", choices=["list", "accept", "reject"]); p.add_argument("id", nargs="?")
     p.add_argument("--status"); p.add_argument("--department"); p.add_argument("--note"); p.set_defaults(f=cmd_proposal)
+    p = sub.add_parser("revert", help="undo a merged task (revert on integration) and reopen it")
+    p.add_argument("id"); p.add_argument("--reason"); p.set_defaults(f=cmd_revert)
+    p = sub.add_parser("forecast", help="estimate cost and time of the remaining work from this project's history")
+    p.add_argument("--milestone"); p.set_defaults(f=cmd_forecast)
     p = sub.add_parser("eval", help="benchmark the organization on reference projects with hidden tests")
     p.add_argument("--suite"); p.add_argument("--list", action="store_true"); p.add_argument("--keep", action="store_true")
     p.add_argument("--max-usd", type=float, default=10.0)
