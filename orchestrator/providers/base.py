@@ -26,6 +26,7 @@ class AgentCall:
     task_id: str | None = None
     log_path: Path | None = None              # live transcript (JSONL) for the dashboard
     sandbox_rw: list[str] | None = None       # when set, run confined: only these paths writable
+    on_start: object = None                   # callable(pid) so humans can stop a running agent
 
 
 class Provider(ABC):

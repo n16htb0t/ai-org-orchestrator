@@ -19,7 +19,17 @@ WORK = {"type": "object", "properties": {
     "test_results": {"type": "string"},
     "proposals": {"type": "array", "items": _proposal},
     "requests": {"type": "array", "items": _request},
-    "blockers": {"type": "array", "items": {"type": "string"}}},
+    "blockers": {"type": "array", "items": {"type": "string"}},
+    "learnings": {"type": "array", "description": "durable facts/conventions/gotchas future agents should know (max 3)",
+                  "items": {"type": "object", "properties": {"text": {"type": "string"},
+                                                             "scope": {"type": "string", "enum": ["department", "project"]}},
+                            "required": ["text"]}},
+    "questions": {"type": "array", "description": "questions for the human Project Owner (use sparingly)", "items": {
+        "type": "object", "properties": {
+            "question": {"type": "string"}, "context": {"type": "string"},
+            "options": {"type": "array", "items": {"type": "string"}},
+            "blocking": {"type": "boolean", "description": "true only if you cannot continue without the answer"}},
+        "required": ["question", "blocking"]}}},
     "required": ["status", "summary", "files_changed"]}
 
 _issue = {"type": "object", "properties": {
@@ -52,8 +62,12 @@ DECOMPOSE = {"type": "object", "properties": {
         "agent": {"type": "string", "description": "specialist id from your roster"},
         "acceptance": {"type": "array", "items": {"type": "string"}},
         "depends_on": {"type": "array", "items": {"type": "string"}, "description": "refs of sibling subtasks"},
-        "complexity": {"type": "integer", "minimum": 1, "maximum": 5}},
+        "complexity": {"type": "integer", "minimum": 1, "maximum": 5},
+        "paths": {"type": "array", "items": {"type": "string"}, "description": "files/dirs this subtask will touch"}},
         "required": ["ref", "title", "description", "agent", "acceptance"]}},
+    "hire": {"type": "array", "description": "new specialists for your department, only if no roster member fits",
+             "items": {"type": "object", "properties": {"id": {"type": "string"}, "title": {"type": "string"},
+                                                        "focus": {"type": "string"}}, "required": ["id", "title", "focus"]}},
     "requests": {"type": "array", "items": _request}},
     "required": ["summary", "subtasks"]}
 
@@ -68,7 +82,20 @@ PLAN = {"type": "object", "properties": {
             "complexity": {"type": "integer", "minimum": 1, "maximum": 5},
             "acceptance": {"type": "array", "items": {"type": "string"}},
             "requirements": {"type": "array", "items": {"type": "string"}},
-            "depends_on": {"type": "array", "items": {"type": "string"}}},
+            "depends_on": {"type": "array", "items": {"type": "string"}},
+            "paths": {"type": "array", "items": {"type": "string"},
+                      "description": "files/dirs the task will create or modify; lets non-overlapping tasks run in parallel"}},
             "required": ["ref", "title", "description", "department", "acceptance", "risk", "complexity"]}}},
         "required": ["id", "title", "tasks"]}}},
     "required": ["summary", "milestones"]}
+
+
+SUPERVISOR = {"type": "object", "properties": {
+    "decision": {"type": "string", "enum": ["APPROVED", "REJECTED"]},
+    "summary": {"type": "string"},
+    "issues": {"type": "array", "items": _issue}},
+    "required": ["decision", "summary", "issues"]}
+
+CONFLICT = {"type": "object", "properties": {
+    "status": {"type": "string", "enum": ["resolved", "blocked"]},
+    "summary": {"type": "string"}}, "required": ["status", "summary"]}

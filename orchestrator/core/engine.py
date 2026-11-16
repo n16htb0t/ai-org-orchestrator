@@ -15,7 +15,7 @@ from typing import Any
 from ..agents import prompts, schemas
 from ..communication.board import Board
 from ..context.context import ContextBuilder
-from ..core.errors import BudgetExceeded, GateBypassError, SelfApprovalError
+from ..core.errors import BudgetExceeded, GateBypassError, QuotaPause, SelfApprovalError, TaskStopped
 from ..core.models import STAGES, TERMINAL, AgentResult, Task, new_id
 from ..gitops.git import Git, GitError
 from ..permissions.permissions import PermissionManager
@@ -24,6 +24,13 @@ from ..registry.registry import Agent, Department, Registry
 from ..routing.router import ModelRouter
 from ..state.store import Store
 from ..workflow.gates import GatePipeline
+from ..human.control import HumanControl
+from ..human.notify import Notifier
+from ..memory.memory import Memory
+from ..skills.skills import Skills
+from ..gitops.sync import GitHubSync
+from ..orgdesign.designer import OrgDesigner
+from ..workflow.watchdog import Watchdog
 
 PKG = Path(__file__).resolve().parent.parent
 
@@ -64,8 +71,16 @@ class Orchestrator:
         self.human = {"name": h.get("name", "You"), "handle": h.get("handle", ""),
                       "title": h.get("title", "Project Owner & Main Reviewer"),
                       "review_level": h.get("review_level", "critical"),
-                      "milestone_signoff": bool(h.get("milestone_signoff", True))}
+                      "milestone_signoff": bool(h.get("milestone_signoff", True)),
+                      "merge_approval": h.get("merge_approval", "supervisor")}
         self.log = lambda msg: print(f"[orch {time.strftime('%H:%M:%S')}] {msg}", flush=True)
+        self.notifier = Notifier(self.policy, self.store)
+        self.control = HumanControl(self)
+        self.memory = Memory(self)
+        self.skills = Skills(self.repo, self.policy, self.registry)
+        self.prs = GitHubSync(self)
+        self.org = OrgDesigner(self)
+        self.watchdog = Watchdog(self)
         self.merge_lock = threading.Lock()     # integration queue (long: merge + integration tests)
         self._reserve_lock = threading.Lock()
         self.reserved: dict[str, float] = {}   # in-flight spend estimates per department
@@ -110,6 +125,11 @@ class Orchestrator:
     # ------------------------------------------------------------- agent calls
     def call_agent(self, task: Task, agent: Agent, dept: Department, purpose: str, prompt: str, schema: dict,
                    cwd: Path, tools: list[str] | None = None) -> AgentResult:
+        if self.control.stop_requested(task.id):
+            raise TaskStopped(task.id)
+        paused, why = self.control.paused()
+        if paused and "usage limit" in why:
+            raise QuotaPause(why)
         if purpose.startswith("gate_") and dept.id == task.department:
             raise SelfApprovalError(f"{dept.id} cannot gate its own task {task.id}")
         route_key = purpose if purpose != "work" else None
@@ -128,20 +148,31 @@ class Orchestrator:
         n = len(self.store.q("SELECT 1 FROM runs WHERE task_id=?", (task.id,))) + 1
         log_path = self.repo / ".orch" / "logs" / task.id / f"{n:02d}-{purpose}-{agent.id}.jsonl"
         call = AgentCall(agent_id=agent.id, department=dept.id,
-                         system_prompt=prompts.system_prompt(agent, dept, self.project_name), prompt=prompt, cwd=cwd,
+                         system_prompt=prompts.system_prompt(
+                             agent, dept, self.project_name, [d["text"] for d in self.store.directives()],
+                             self.skills.render(agent, dept), f"{self.human['name']} ({self.human['title']})"),
+                         prompt=prompt, cwd=cwd,
                          model=route.model, fallback_model=route.fallback, schema=schema, tools=tools or dept.tools,
                          bash_allow=self.policy.get("agent_bash_allow", {}).get("commands", []) + dept.bash_extra,
                          budget_usd=route.budget_usd, timeout_sec=int(self.ex["agent_timeout_sec"]),
                          purpose=purpose, task_id=task.id, log_path=log_path, sandbox_rw=self.sandbox_rw)
+        run_ref: dict = {}
+        call.on_start = lambda pid: self.store.set_run_pid(run_ref["id"], pid) if "id" in run_ref else None
         ctx_docs = prompt.count("\n### ")
         retries = int(self.ex["transient_retries"])
         res: AgentResult | None = None
         for i in range(retries + 2):
             self.log(f"{task.id} {purpose:<13} {agent.display} ({call.model})")
             run_id = self.store.start_run(task.id, agent.id, dept.id, purpose, call.model, str(log_path), len(call.prompt))
+            run_ref["id"] = run_id
             res = self.provider.run(call)
             self.store.end_run(run_id, res.ok, res.error)
             self.store.record_usage(task.id, agent.id, dept.id, purpose, res, len(call.prompt), ctx_docs)
+            if self.control.stop_requested(task.id):
+                raise TaskStopped(task.id)
+            if not res.ok and res.error_class == "quota":
+                self.control.pause_for_quota(res.error or "")
+                raise QuotaPause(res.error or "usage limit")
             if res.ok:
                 return res
             self.store.event("agent_failure", task.id, agent.id, purpose=purpose, error=res.error,
@@ -264,6 +295,25 @@ class Orchestrator:
             self.execute_work(task)
         except BudgetExceeded as e:
             self.store.set_status(task, "blocked", reason=str(e))
+            self.notifier.send("approval", "Budget reached", str(e))
+        except TaskStopped:
+            task = self.store.get_task(task.id) or task
+            self.control.clear_stop(task.id)
+            if self.store.kv_get(f"restart:{task.id}") == "1":     # human sent a note with "restart now"
+                self.store.kv_set(f"restart:{task.id}", "0")
+                task.attempts = max(0, task.attempts - 1)
+                self.store.save_task(task)
+                self.store.set_status(task, "assigned", actor="human", reason="restarted with new human instructions")
+            else:
+                self.store.set_status(task, "blocked", actor="human", reason="stopped by human")
+        except QuotaPause as e:
+            task = self.store.get_task(task.id) or task
+            if task.status in ("in_progress", "review"):
+                task.attempts = max(0, task.attempts - 1)            # a provider limit is not the task's fault
+                if task.result.get("work_sha"):
+                    task.result["resume_gates"] = True
+                self.store.save_task(task)
+                self.store.set_status(task, "assigned", reason=f"provider usage limit: {str(e)[:120]}")
         except (GitError, GateBypassError, SelfApprovalError) as e:
             self.store.event("error", task.id, "orchestrator", error=str(e))
             self._reject(task, "orchestration error", str(e))
@@ -285,8 +335,9 @@ class Orchestrator:
         wt = self.git.worktree(f"{task.id}-plan", f"orch/read/{task.id}")
         self.git.run("reset", "-q", "--hard", self.git.int_ref, "--", cwd=wt)
         roster = ", ".join(f"{a.id} ({a.title})" for a in d.specialists)
-        prompt = self.ctx.build(task, wt, []) + prompts.DECOMPOSE_TAIL.format(
-            max_sub=self.ex["max_subtasks_per_decomposition"], roster=roster)
+        prompt = self.ctx.build(task, wt, []) + self.human_context(task) + prompts.DECOMPOSE_TAIL.format(
+            max_sub=self.ex["max_subtasks_per_decomposition"], roster=roster,
+            max_hires=self.policy.get("org", {}).get("max_hires_per_department", 3))
         res = self.call_agent(task, d.lead, d, "decompose", prompt, schemas.DECOMPOSE, wt,
                               tools=["Read", "Glob", "Grep"])
         self.git.remove_worktree(f"{task.id}-plan")
@@ -295,6 +346,8 @@ class Orchestrator:
             self.store.event("decompose_failed", task.id, d.lead.id, error=res.error)
             self.store.set_status(task, "assigned", reason="decomposition failed; executing directly")
             return False
+        for h in (res.output.get("hire") or [])[:2]:
+            self.hire(d, h, by=d.lead.id)
         subs = (res.output.get("subtasks") or [])[: int(self.ex["max_subtasks_per_decomposition"])]
         self._spawn_requests(task, res.output.get("requests") or [])
         if len(subs) <= 1:
@@ -312,7 +365,8 @@ class Orchestrator:
                      agent=agent.id, parent_id=task.id, milestone=task.milestone, stage=task.stage,
                      priority=task.priority, risk=task.risk, complexity=int(s.get("complexity") or 2),
                      acceptance=s.get("acceptance", []), requirements=task.requirements,
-                     depends_on=list(task.depends_on), depth=task.depth + 1)
+                     depends_on=list(task.depends_on), depth=task.depth + 1,
+                     result={"paths": s.get("paths") or []})
             ref_to_id[s["ref"]] = t.id
             created.append((t, s.get("depends_on") or []))
         for t, refs in created:
@@ -323,6 +377,44 @@ class Orchestrator:
         self.store.save_task(task)
         self.store.set_status(task, "delegated", children=len(created))
         return True
+
+    def human_context(self, task: Task) -> str:
+        """Human notes/answers on this task + relevant team memory (lessons, facts, owner guidance)."""
+        parts = []
+        notes = self.store.notes_for(task.id)
+        if notes:
+            parts.append(f"## INSTRUCTIONS FROM {self.human['name'].upper()} ({self.human['title']}) — highest priority\n" +
+                         "\n".join(f"- {n['text']}" for n in notes[-8:]))
+        mem = self.memory.render(task)
+        if mem:
+            parts.append(mem)
+        return ("\n\n" + "\n\n".join(parts)) if parts else ""
+
+    def resolve_conflicts(self, task: Task, wt: Path, agent: Agent, d: Department) -> bool:
+        """Merge integration into the task branch. On conflicts the owning agent resolves them in place
+        (keeping its work) instead of redoing the task. Returns False only if resolution failed."""
+        ok, files = self.git.merge_keep_conflicts(wt)
+        if ok:
+            return True
+        prompt = (self.ctx.build(task, wt, d.write) + "\n" + prompts.CONFLICT_TAIL.format(files=files))
+        res = self.call_agent(task, agent, d, "resolve_conflict", prompt, schemas.CONFLICT, wt)
+        # what the agent itself touched: unstaged edits + new files (incoming integration changes are already staged)
+        agent_edits = self.git.run("diff", "--name-only", cwd=wt, check=False).split() + \
+            self.git.run("ls-files", "--others", "--exclude-standard", cwd=wt, check=False).split()
+        if res.ok and res.output.get("status") == "resolved":
+            self.git.run("add", "--", *files.split(), cwd=wt, check=False)   # mark resolved; markers checked next
+        left = self.git.unresolved(wt)
+        if res.ok and res.output.get("status") == "resolved" and not left:
+            bad = self.perm.violations(d.id, [p for p in agent_edits if p not in files.split()])
+            if not bad:
+                self.git.commit_all(wt, f"{task.id}: merge integration (conflicts resolved by {agent.display})", agent.display)
+                self.store.event("conflict_resolved", task.id, agent.id, files=files)
+                return True
+        self.git.run("merge", "--abort", cwd=wt, check=False)
+        task.feedback.append(f"Your branch conflicted with integrated work in: {files}; automatic resolution failed, "
+                             "so the branch was reset to the latest integration. Redo the change on top of it.")
+        self.store.event("conflict_unresolved", task.id, agent.id, files=files)
+        return False
 
     def execute_work(self, task: Task) -> None:
         d = self.registry.dept(task.department)
@@ -340,19 +432,25 @@ class Orchestrator:
         task.branch = task.branch or f"dept/{task.department}/{task.id}"
         self.store.set_status(task, "in_progress", attempt=attempt)
         wt = self.git.worktree(task.id, task.branch)
-        ok, conflict = self.git.sync_with_integration(wt)
-        if not ok:   # stale branch conflicts with integrated work: restart from integration with feedback
-            self.git.run("reset", "-q", "--hard", self.git.int_ref, "--", cwd=wt)
-            task.feedback.append(f"Your previous branch conflicted with integrated work in: {conflict}. "
-                                 "It was reset to the latest integration; redo the change on top of it.")
         agent = self.registry.pick_agent(d.id, task.agent, f"{task.title} {task.description}")
         task.agent = agent.id
+        if not self.resolve_conflicts(task, wt, agent, d):
+            # unresolvable: restart from integration, keeping the reason as feedback
+            self.git.run("reset", "-q", "--hard", self.git.int_ref, "--", cwd=wt)
+            task.result.pop("work_sha", None)
+        elif task.result.pop("needs_sync", False) and task.result.get("work_sha"):
+            # work was already gated once; after a clean conflict resolution only the gates re-run
+            task.result["work_sha"] = self.git.sha("HEAD", cwd=wt)
+            self.store.save_task(task)
+            self.store.set_status(task, "review", attempt=attempt, reason="conflicts resolved; re-running gates")
+            self.run_gates_and_integrate(task, wt, attempt)
+            return
         if task.kind == "scout":
             existing = "; ".join(p["title"] for p in self.store.q("SELECT title FROM proposals ORDER BY ts DESC LIMIT 60")) or "none"
             tail = prompts.SCOUT_TAIL.format(max_props=self.policy.get("scout", {}).get("max_proposals", 8), existing=existing)
         else:
             tail = prompts.DISCOVERY_TAIL if task.kind == "discovery" else prompts.WORK_TAIL
-        prompt = self.ctx.build(task, wt, d.write) + "\n" + tail
+        prompt = self.ctx.build(task, wt, d.write) + self.human_context(task) + "\n" + tail
         res = self.call_agent(task, agent, d, "work", prompt, schemas.WORK, wt)
         if not res.ok:
             self._reject(task, f"agent failure ({res.error_class})", f"Previous attempt failed: {res.error}")
@@ -369,6 +467,22 @@ class Orchestrator:
             return
         for p in out.get("proposals") or []:
             self.store.add_proposal(d.id, task.id, p)
+        self.memory.learn_from_output(task, out.get("learnings") or [])
+        blocking_q = False
+        for q in (out.get("questions") or [])[:3]:
+            aid = self.control.ask(task.id, agent.id, q)
+            num = self.prs.ticket("question", f"[{task.id}] {q.get('question', '')[:120]}",
+                                  f"{q.get('question')}\n\nContext: {q.get('context', '')}\nOptions: "
+                                  f"{', '.join(q.get('options') or []) or 'free text'}\n\nReply `/answer <text>`.",
+                                  d.id, agent.id, ref=aid)
+            if num:
+                self.store.kv_set(f"issue:{aid}", str(num))
+            blocking_q = blocking_q or bool(q.get("blocking"))
+        if blocking_q:
+            task.attempts -= 1                       # waiting on the human is not a failed attempt
+            self.store.save_task(task)
+            self.store.set_status(task, "blocked", reason="waiting for the human's answer", gate="question")
+            return
         if out.get("status") == "blocked":
             dep_ids = self._spawn_requests(task, out.get("requests") or [], blocking_only=True)
             task.result["blockers"] = out.get("blockers", [])
@@ -395,6 +509,9 @@ class Orchestrator:
                             "tests_run": out.get("tests_run", []), "test_results": str(out.get("test_results", ""))[:1500],
                             "work_sha": self.git.sha("HEAD", cwd=wt)})
         self.store.save_task(task)
+        self.push_branch(task.branch)
+        if self.prs.open_pr(task) is None and task.result.get("pr_number"):
+            self.prs.comment(task.result["pr_number"], agent.id, f"New attempt {attempt}:\n\n{task.result['summary']}")
         self.store.set_status(task, "review", attempt=attempt)
         self.run_gates_and_integrate(task, wt, attempt)
 
@@ -430,15 +547,22 @@ class Orchestrator:
     def integrate(self, task: Task, wt: Path, attempt: int, risk: str) -> None:
         """Merger department's authorized integration path: verify gates, merge, integration tests, fast-forward."""
         self.push_branch(task.branch)   # lets the GitHub ownership check see every task branch
+        if self.prs.held(task.id):
+            self.store.set_status(task, "blocked", actor="human", reason="on hold by the human (/hold)", gate="hold")
+            return
         with self.merge_lock:
             self.gates.verify_for_integration(task, wt, attempt, risk)
             ok, conflict = self.git.sync_with_integration(wt)
             if not ok:
                 self.store.x("INSERT INTO integrations(ts,task_id,branch,result,commit_sha,notes) VALUES(?,?,?,?,?,?)",
                              (time.time(), task.id, task.branch, "conflict", None, conflict))
-                self.store.add_message("merger-integration", task.department, "change_request", task.id,
-                                       {"reason": "merge conflict", "files": conflict})
-                self._reject(task, "merge conflict", f"Merge conflict with integration in: {conflict}")
+                # not the owner's fault: resolve the conflict in place next round, then re-run gates only
+                task.result["needs_sync"] = True
+                task.attempts = max(0, task.attempts - 1)
+                task.feedback.append(f"Integration moved while you were gated; conflicts in: {conflict}. "
+                                     "Resolve them preserving both sides.")
+                self.store.save_task(task)
+                self.store.set_status(task, "assigned", reason="merge conflict: resolving in place")
                 return
             cmd = self.policy.get("integration", {}).get("command")
             if cmd:
@@ -463,6 +587,9 @@ class Orchestrator:
             aid = self.store.request_approval("vision", "PROJECT_VISION.md", "approved through discovery human gate")
             self.store.decide_approval(aid, True, "human-gate", f"via {task.id}")
         self.store.set_status(task, "completed", commit=sha)
+        self.prs.integrated(task, sha)
+        for row in self.store.q("SELECT id FROM defects WHERE task_id=? AND status='fixed'", (task.id,)):
+            self.prs.close_ticket(row["id"], "Fixed and verified by the QA gate; merged.")
         self.git.remove_worktree(task.id)
         self.push("integration")
 
@@ -508,6 +635,17 @@ class Orchestrator:
                     self.integrate(t, wt, t.attempts, t.result.get("effective_risk", "critical"))
                 except (GateBypassError, GitError) as e:
                     self._reject(t, "integration refused", str(e))
+            elif info.get("gate") == "question":
+                if not self.control.open_questions(t.id):
+                    self.store.set_status(t, "assigned", reason="the human answered; resuming")
+            elif info.get("gate") == "hold":
+                if not self.prs.held(t.id):
+                    self.store.set_status(t, "review", reason="hold released")
+                    wt = self.git.worktree(t.id, t.branch)
+                    try:
+                        self.integrate(t, wt, t.attempts, t.result.get("effective_risk", t.risk))
+                    except (GateBypassError, GitError) as e:
+                        self._reject(t, "integration refused", str(e))
             elif "budget" in str(info.get("reason", "")) and not pending_budget:
                 self.store.set_status(t, "assigned", reason="budget approved")
 
@@ -574,28 +712,77 @@ class Orchestrator:
         self.store.request_approval("milestone", m, detail)
         return "pending"
 
+    @staticmethod
+    def _paths_overlap(a: list[str], b: list[str]) -> bool:
+        norm_ = lambda p: p.strip("/").rstrip("*").rstrip("/")  # noqa: E731
+        for x in map(norm_, a):
+            for y in map(norm_, b):
+                if x and y and (x == y or x.startswith(y + "/") or y.startswith(x + "/")):
+                    return True
+        return False
+
+    def _can_start(self, t: Task, running_tasks: list[Task]) -> bool:
+        """Parallel by default; serialize only what would collide: same files (predicted `paths`) or, when paths
+        are unknown, the per-department cap."""
+        same = [r for r in running_tasks if r.department == t.department]
+        if len(same) >= int(self.ex.get("max_parallel_per_department", 2)):
+            return False
+        mine = t.result.get("paths") or []
+        for r in same:
+            theirs = r.result.get("paths") or []
+            if mine and theirs:
+                if self._paths_overlap(mine, theirs):
+                    return False
+            elif t.kind == "work" and r.kind == "work":
+                return False                    # unknown footprint in the same department: don't risk a conflict
+        return True
+
+    def waiting_on_human(self) -> bool:
+        return bool(self.store.q("SELECT 1 FROM approvals WHERE status='pending' LIMIT 1"))
+
     def _run_loop(self, milestone: str | None, max_tasks: int | None) -> None:
         parallel = int(self.ex["max_parallel"])
+        wait_human = bool(self.ex.get("wait_for_human", True))
         started = 0
         running: dict[Future, str] = {}
         with ThreadPoolExecutor(max_workers=parallel) as pool:
             while True:
                 self.close_delegated()
+                self.prs.poll()
                 self.resume_approved()
+                self.watchdog.tick()
+                paused, why = self.control.paused()
                 busy = set(running.values())
-                ready = [t for t in self.ready() if t.id not in busy and (not milestone or t.milestone == milestone)]
-                while ready and len(running) < parallel and (max_tasks is None or started < max_tasks):
-                    t = ready.pop(0)
+                running_tasks = [x for x in (self.store.get_task(i) for i in busy) if x]
+                ready = [] if paused else [t for t in self.ready() if t.id not in busy and (not milestone or t.milestone == milestone)]
+                for t in list(ready):
+                    if len(running) >= parallel or (max_tasks is not None and started >= max_tasks):
+                        break
+                    if not self._can_start(t, running_tasks):
+                        continue
                     self.store.set_status(t, "assigned") if t.status == "backlog" else None
                     running[pool.submit(self.execute, self.store.get_task(t.id))] = t.id
+                    running_tasks.append(t)
                     started += 1
                 if not running:
-                    break
-                done, _ = wait(list(running), return_when=FIRST_COMPLETED)
+                    more = bool(self.ready()) and (max_tasks is None or started < max_tasks)
+                    if paused and (more or self.waiting_on_human()) and wait_human:
+                        time.sleep(5)                 # paused (by human or provider limit): wait, then resume
+                        continue
+                    if not more and wait_human and self.waiting_on_human() and \
+                            (max_tasks is None or started < max_tasks):
+                        time.sleep(5)                 # items wait on the human: their decision resumes work at once
+                        continue
+                    if not more or paused:
+                        break                         # paused without waiting, or nothing left to start
+                    continue
+                done, _ = wait(list(running), timeout=10, return_when=FIRST_COMPLETED)
                 for f in done:
                     tid = running.pop(f)
                     t = self.store.get_task(tid)
                     self.log(f"{tid} -> {t.status if t else '?'}")
+                    if t and t.status == "failed":
+                        self.notifier.send("failed", f"Task failed: {t.title}", f"{t.id} [{t.department}] after {t.attempts} attempts")
         self.close_delegated()
 
     # ------------------------------------------------------------- planning
@@ -656,7 +843,7 @@ class Orchestrator:
                                      milestone=m["id"], stage=raw.get("stage", "development"),
                                      risk=raw.get("risk", "medium"), complexity=int(raw.get("complexity", 2)),
                                      acceptance=raw.get("acceptance", []), requirements=raw.get("requirements", []),
-                                     priority=10 + i, depth=1)
+                                     priority=10 + i, depth=1, result={"paths": raw.get("paths") or []})
                 if t:
                     ref_to_id[raw["ref"]] = t.id
                     pending.append((t, raw.get("depends_on") or []))
@@ -685,6 +872,39 @@ class Orchestrator:
                                             "GAPS.md ranks missing features with evidence URLs",
                                             "Each proposal cites sources and states license risk",
                                             "Nothing out of scope (PROJECT_SCOPE.md) is proposed"])
+
+    # ------------------------------------------------------------- dynamic staffing
+    def hire(self, d: Department, h: dict, by: str) -> Agent | None:
+        """A lead adds a specialist at runtime (bounded). Persisted to the project's departments.toml."""
+        import tomllib
+        cap = int(self.policy.get("org", {}).get("max_hires_per_department", 3))
+        hired = len(self.store.q("SELECT 1 FROM events WHERE type='hired' AND data LIKE ?", (f'%"department": "{d.id}"%',)))
+        aid = re.sub(r"[^a-z0-9-]+", "-", h["id"].lower()).strip("-")[:40]
+        if hired >= cap or not aid or aid in self.registry.agents:
+            return None
+        path = self.repo / "orchestration" / "departments.toml"
+        if path.exists():
+            from ..orgdesign.designer import to_toml
+            depts = tomllib.loads(path.read_text())["department"]
+            for x in depts:
+                if x["id"] == d.id:
+                    x.setdefault("specialists", []).append({"id": aid, "title": h["title"][:80], "focus": h.get("focus", "")[:200]})
+            text = to_toml(depts)
+            path.write_text(text)
+            self.git.commit_system_files({"orchestration/departments.toml": text}, f"chore(org): {d.id} hired {h['title']}")
+        from dataclasses import replace
+        from ..registry.names import assign_names
+        name = assign_names([aid], {})[aid]
+        taken = {a.name for a in self.registry.agents.values()}
+        if name in taken:
+            name = assign_names([aid + "-x"], {})[aid + "-x"]
+        ag = Agent(aid, h["title"][:80], d.id, "specialist", h.get("focus", "")[:200], name=name)
+        d.specialists.append(ag)
+        self.registry.agents[aid] = ag
+        self.store.kv_set("agent_names", json.dumps({**json.loads(self.store.kv_get("agent_names") or "{}"), aid: name}))
+        self.store.event("hired", None, by, department=d.id, agent=aid, title=ag.title, name=name)
+        self.notifier.send("org", f"{d.name} hired {ag.display}", h.get("focus", ""))
+        return ag
 
     # ------------------------------------------------------------- proposals
     def decide_proposal(self, pid: str, accept: bool, by: str, note: str = "", department: str | None = None) -> dict:

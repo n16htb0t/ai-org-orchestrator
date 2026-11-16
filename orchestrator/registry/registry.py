@@ -18,6 +18,7 @@ class Agent:
     role: str              # lead | specialist
     focus: str = ""
     name: str = ""         # friendly first name, unique across the organization
+    skills: tuple = ()     # skill names assigned to this agent
 
     @property
     def display(self) -> str:
@@ -39,6 +40,8 @@ class Department:
     tools: list[str] = field(default_factory=list)
     gate_role: str | None = None
     bash_extra: list[str] = field(default_factory=list)
+    skills: list[str] = field(default_factory=list)
+    raw: dict = field(default_factory=dict)     # original config (for org-design rewrites)
 
     @property
     def agents(self) -> list[Agent]:
@@ -70,13 +73,17 @@ class Registry:
         depts = []
         overrides: dict[str, str] = {}
         for raw in data.get("department", []):
+            if raw.get("enabled", True) is False:
+                continue                         # project-specific org design can switch departments off
             for a in [raw.get("lead", {}), *raw.get("specialists", [])]:
                 if a.get("name"):
                     overrides[a["id"]] = a["name"]
             try:
                 did = raw["id"]
-                lead = Agent(raw["lead"]["id"], raw["lead"]["title"], did, "lead", raw["lead"].get("focus", ""))
-                specs = [Agent(s["id"], s["title"], did, "specialist", s.get("focus", "")) for s in raw.get("specialists", [])]
+                lead = Agent(raw["lead"]["id"], raw["lead"]["title"], did, "lead", raw["lead"].get("focus", ""),
+                             skills=tuple(raw["lead"].get("skills", [])))
+                specs = [Agent(s["id"], s["title"], did, "specialist", s.get("focus", ""), skills=tuple(s.get("skills", [])))
+                         for s in raw.get("specialists", [])]
                 expand = lambda globs: [g.replace("{src}", src) for g in globs]  # noqa: E731
                 depts.append(Department(
                     id=did, name=raw["name"], lead=lead, specialists=specs,
@@ -84,6 +91,7 @@ class Registry:
                     tier=raw.get("tier", "standard"), budget_usd=float(raw.get("budget_usd", 20)),
                     min_risk=raw.get("min_risk", "low"), tools=raw.get("tools", ["Read", "Glob", "Grep"]),
                     gate_role=raw.get("gate_role"), bash_extra=raw.get("bash_extra", []),
+                    skills=raw.get("skills", []), raw=raw,
                 ))
             except KeyError as e:
                 raise ConfigError(f"department config missing {e}: {raw.get('id')}") from e

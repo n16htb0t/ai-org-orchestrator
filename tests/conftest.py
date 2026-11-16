@@ -20,7 +20,10 @@ def make_policy():
     p["integration"] = {"command": ""}
     p["execution"]["backoff_base_sec"] = 0
     p["execution"]["max_parallel"] = 2
-    p["github"] = {"push": False}
+    p["github"] = {"push": False, "sync": False}
+    p["execution"]["wait_for_human"] = False
+    p["gates"]["medium"] = ["dept_tests", "qa", "review"]   # classic pipeline; new gates have their own tests
+    p["human"]["merge_approval"] = "auto"
     return p
 
 

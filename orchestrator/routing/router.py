@@ -19,7 +19,8 @@ class ModelRouter:
         r = policy["routing"]
         self.provider = r["provider"]
         self.models = r["tiers"][self.provider]
-        self.kind_tier = {"gate_review_high": "strong", **r.get("kind_tier", {})}
+        self.kind_tier = {"gate_review_high": "strong", "gate_qa_review": "standard", "gate_supervisor": "cheap",
+                          "resolve_conflict": "standard", **r.get("kind_tier", {})}
         self.escalate_at = int(r.get("escalate_complexity", 4))
         self.task_budget = policy["budgets"]["task_usd"]
 

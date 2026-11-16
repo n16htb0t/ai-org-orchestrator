@@ -48,6 +48,13 @@ CREATE TABLE IF NOT EXISTS integrations (
   id INTEGER PRIMARY KEY AUTOINCREMENT, ts REAL, task_id TEXT, branch TEXT, result TEXT, commit_sha TEXT, notes TEXT
 );
 CREATE TABLE IF NOT EXISTS kv (key TEXT PRIMARY KEY, value TEXT, ts REAL);
+CREATE TABLE IF NOT EXISTS notes (
+  id TEXT PRIMARY KEY, ts REAL, task_id TEXT, author TEXT, kind TEXT, text TEXT, active INT DEFAULT 1
+);
+CREATE TABLE IF NOT EXISTS memory (
+  id TEXT PRIMARY KEY, ts REAL, department TEXT, task_id TEXT, source TEXT, kind TEXT, text TEXT, tags TEXT,
+  uses INT DEFAULT 0, active INT DEFAULT 1
+);
 CREATE TABLE IF NOT EXISTS runs (
   id INTEGER PRIMARY KEY AUTOINCREMENT, task_id TEXT, agent TEXT, department TEXT, purpose TEXT, model TEXT,
   started REAL, ended REAL, status TEXT, log_path TEXT, prompt_chars INT, error TEXT
@@ -60,6 +67,7 @@ MIGRATIONS = [  # additive only; safe while an older process is still writing
     ("proposals", "decided_by", "TEXT"),
     ("proposals", "decision_note", "TEXT"),
     ("proposals", "task_created", "TEXT"),
+    ("runs", "pid", "INT"),
 ]
 
 
@@ -154,6 +162,9 @@ class Store:
                                   (task_id, agent, department, purpose, model, now(), "running", log_path, prompt_chars))
             return int(cur.lastrowid)
 
+    def set_run_pid(self, run_id: int, pid: int) -> None:
+        self.x("UPDATE runs SET pid=? WHERE id=?", (pid, run_id))
+
     def end_run(self, run_id: int, ok: bool, error: str | None) -> None:
         self.x("UPDATE runs SET ended=?, status=?, error=? WHERE id=?", (now(), "ok" if ok else "failed", error, run_id))
 
@@ -214,6 +225,36 @@ class Store:
                 p.get("risks", ""), p.get("dependencies", ""), "pending"))
         self.event("proposal", task_id, department, id=pid)
         return pid
+
+    # -- human notes & directives ---------------------------------------------------
+    def add_note(self, task_id: str | None, author: str, text: str, kind: str = "note") -> str:
+        nid = new_id("NOTE" if kind == "note" else "DIR")
+        self.x("INSERT INTO notes(id,ts,task_id,author,kind,text,active) VALUES(?,?,?,?,?,?,1)",
+               (nid, now(), task_id, author, kind, text[:4000]))
+        self.event(kind, task_id, author, id=nid, text=text[:200])
+        return nid
+
+    def notes_for(self, task_id: str) -> list[dict]:
+        return self.q("SELECT * FROM notes WHERE task_id=? AND kind='note' AND active=1 ORDER BY ts", (task_id,))
+
+    def directives(self) -> list[dict]:
+        return self.q("SELECT * FROM notes WHERE kind='directive' AND active=1 ORDER BY ts")
+
+    def deactivate_note(self, nid: str) -> None:
+        self.x("UPDATE notes SET active=0 WHERE id=?", (nid,))
+
+    # -- memory ---------------------------------------------------------------------
+    def add_memory(self, department: str | None, text: str, source: str, kind: str = "lesson",
+                   task_id: str | None = None, tags: str = "") -> str | None:
+        text = " ".join(text.split())[:800]
+        if not text or self.q("SELECT 1 FROM memory WHERE text=? AND COALESCE(department,'')=COALESCE(?, '') AND active=1",
+                              (text, department)):
+            return None
+        mid = new_id("MEM")
+        self.x("INSERT INTO memory(id,ts,department,task_id,source,kind,text,tags) VALUES(?,?,?,?,?,?,?,?)",
+               (mid, now(), department, task_id, source, kind, text, tags))
+        self.event("memory", task_id, source, id=mid, department=department, kind=kind)
+        return mid
 
     def kv_get(self, key: str) -> str | None:
         rows = self.q("SELECT value FROM kv WHERE key=?", (key,))

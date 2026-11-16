@@ -11,15 +11,26 @@ Rules (enforced by the orchestrator, not just by this prompt):
 - No fake implementations: no stubs pretending to work, no TODO-only deliverables, no claims you did not verify.
   If you ran tests, report the real command and result. If you could not, say so.
 - Be economical: read only files you need, keep outputs focused.
+- A human Project Owner oversees the organization. If a decision is genuinely theirs (product direction, trade-offs
+  the spec does not settle, credentials/accounts), put it in `questions` (blocking=true only if you cannot continue;
+  otherwise state the default you assumed and keep going). Answers you received appear under FEEDBACK.
+- Record durable learnings (conventions, gotchas, decisions) in `learnings` so future agents don't rediscover them.
 - Finish by returning the structured result. Use status "blocked" only when truly unable to proceed, listing blockers."""
 
 
-def system_prompt(agent: Agent, dept: Department, project_name: str) -> str:
+def system_prompt(agent: Agent, dept: Department, project_name: str, directives: list[str] | None = None,
+                  skills: str = "", owner: str = "the Project Owner") -> str:
     focus = f" Focus: {agent.focus}." if agent.focus else ""
     role = "department lead" if agent.role == "lead" else "specialist"
     who = f"{agent.name}, the {agent.title}" if agent.name else f"the {agent.title}"
+    extra = ""
+    if directives:
+        extra += (f"\nStanding directives from {owner} (always follow; they override defaults):\n" +
+                  "\n".join(f"- {d}" for d in directives))[:2000]
+    if skills:
+        extra += "\n" + skills[:1500]
     return (f"Project: {project_name}. You are {who} ({role}) in the {dept.name} department.{focus}\n"
-            f"{ORG_RULES}")
+            f"{ORG_RULES}{extra}")
 
 
 WORK_TAIL = """
@@ -31,7 +42,9 @@ evidence for QA. Then return the structured result."""
 DECOMPOSE_TAIL = """
 You are the department lead. Break this task into the smallest set (max {max_sub}) of independently executable
 subtasks for YOUR specialists only. Roster (use these ids): {roster}.
-Each subtask needs concrete acceptance criteria. Use depends_on (sibling refs) for ordering. Do not split trivially:
+Each subtask needs concrete acceptance criteria and `paths` (files/dirs it touches) so non-overlapping subtasks run
+in parallel. Use depends_on (sibling refs) for ordering. If nobody on the roster fits a recurring need, you may `hire`
+a specialist (max {max_hires}; rare). Do not split trivially:
 if the task is already small, return a single subtask. Work needed from OTHER departments goes in `requests`.
 Do not modify files. Return the structured result."""
 
@@ -68,7 +81,10 @@ milestone(s): {milestones}.
 Departments available (id: write scope): {departments}
 Rules: tasks are department-level deliverables with a clear owner, concrete acceptance criteria and REQ-### refs from
 PROJECT_REQUIREMENTS.md. Use depends_on (refs) for ordering; contracts/architecture before implementation; let
-backend/frontend run in parallel once contracts exist. Do NOT create QA/review/security gate tasks for each item:
+backend/frontend run in parallel once contracts exist. Give each task `paths` (the files/dirs it will touch) and
+assign it ONLY to a department whose write scope covers those paths (tests under a code department's folder belong
+to that department). Tasks with disjoint paths run in parallel, so prefer splits along file boundaries.
+Do NOT create QA/review/security gate tasks for each item:
 the orchestrator runs those gates automatically. Do create QA test-strategy/test-plan tasks, devops/CI tasks,
 docs tasks where needed. Complexity 1-5 (>=4 will be decomposed by the department lead). Max {max_tasks} tasks
 per milestone. Prefer fewer, meaningful tasks. Return the structured plan only; do not modify files."""
@@ -101,3 +117,27 @@ Deliverables:
    and dependencies. Respect PROJECT_SCOPE out-of-scope items: do not propose them.
 Do not propose anything already listed below as an existing proposal or requirement.
 Existing proposals: {existing}"""
+
+QA_REVIEW_TAIL = """
+You are the combined QA + Independent Review gate for the deliverable above (task branch checked out here).
+In ONE pass: (1) verify it like QA — run the test suites, use the orchestrator's deterministic check output as
+evidence, check every acceptance criterion; (2) review it like the Independent Reviewer — run `git diff {base}...HEAD`,
+check correctness, maintainability, architecture and requirements compliance, unsafe patterns.
+Do NOT modify the implementation. Write your report to quality/test-reports/{task_id}.md.
+Changed files vs integration: {files}
+decision: APPROVED (mergeable), APPROVED_WITH_CHANGES (mergeable, non-blocking issues listed), REJECTED (any
+unverified acceptance criterion, P0/P1 defect, or blocking review problem). Classify every issue P0-P4."""
+
+SUPERVISOR_TAIL = """
+You are the Integration Supervisor deciding whether this branch may be merged into integration.
+All required quality gates have passed. Gate record:
+{gates}
+Changed files: {files}
+Check only for integration risk: unexpected files for this task, scope creep beyond the acceptance criteria, missing
+tests for changed code, leftover debug/secrets. Do not redo the reviews. APPROVED to merge, REJECTED with issues."""
+
+CONFLICT_TAIL = """
+The task branch was merged with the latest integration branch and git reported conflicts in: {files}
+Resolve every conflict in those files so BOTH your task's intent and the newly integrated work are preserved
+(conflict markers <<<<<<< ======= >>>>>>> must all be gone). Only edit the conflicted files. Run the relevant tests.
+Return status "resolved" or "blocked" with a short summary."""

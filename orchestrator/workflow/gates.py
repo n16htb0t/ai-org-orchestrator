@@ -17,7 +17,8 @@ if TYPE_CHECKING:
 
 PASS_DECISIONS = {"PASS", "APPROVED", "APPROVED_WITH_CHANGES", "SKIPPED"}
 # If the gate department owns the task, an alternate independent department takes the gate.
-ALTERNATES = {"qa": "merger-integration", "review": "architecture", "security": "reviewer"}
+ALTERNATES = {"qa": "merger-integration", "review": "architecture", "security": "reviewer",
+              "supervisor": "project-management"}
 
 
 @dataclass
@@ -54,6 +55,11 @@ class GatePipeline:
         level = self.o.human["review_level"]
         if level in RISKS and RISKS.index(risk) >= RISKS.index(level) and "human" not in gates:
             gates.append("human")
+        mode = self.o.human.get("merge_approval", "supervisor")
+        if mode == "human" and "human" not in gates:
+            gates.append("human")
+        elif mode == "supervisor" and "human" not in gates:
+            gates.append("supervisor")       # the human outranks the supervisor: a human gate replaces it
         return gates
 
     # -- run -------------------------------------------------------------------
@@ -64,6 +70,9 @@ class GatePipeline:
             out = fn(task, wt, attempt)
             sha = self.o.git.sha("HEAD", cwd=wt)
             self.o.store.record_gate(task.id, attempt, gate, out.reviewer, out.decision, sha, out.notes)
+            self.o.prs.gate_posted(task, gate, out.decision, out.reviewer, out.notes, out.issues)
+            if not out.passed and out.decision != "PENDING":
+                self.o.memory.learn_from_rejection(task, gate, out.issues)
             outcomes.append(out)
             if not out.passed:
                 break
@@ -96,6 +105,12 @@ class GatePipeline:
                            "\n".join(notes), [])
 
     def _gate_dept(self, role: str, task: Task):
+        if role == "supervisor":
+            d = self.o.registry.dept("merger-integration") if "merger-integration" in self.o.registry.departments \
+                else self.o.registry.dept("project-management")
+            if d.id == task.department:
+                d = self.o.registry.dept(ALTERNATES[role])
+            return d
         d = self.o.registry.gate_department(role)
         if d.id == task.department:
             d = self.o.registry.dept(ALTERNATES[role])
@@ -103,8 +118,10 @@ class GatePipeline:
 
     def _agent_gate(self, role: str, task: Task, wt: Path, attempt: int, tail: str, schema: dict,
                     purpose: str) -> GateOutcome:
-        d = self._gate_dept(role, task)
+        d = self._gate_dept("qa" if role == "qa_review" else role, task)
         agent = self.o.registry.pick_agent(d.id, None, f"{task.title} {task.description} {task.department}")
+        if role == "supervisor":
+            agent = d.lead
         if role == "review":
             agent = d.lead if d.gate_role == "review" else agent
         base = self.o.git.integration
@@ -127,17 +144,35 @@ class GatePipeline:
         out = res.output
         issues = out.get("issues", []) or []
         decision = out.get("decision", "FAIL")
-        if role == "qa":
+        if role in ("qa", "qa_review"):
             if any(i.get("severity") in ("P0", "P1") for i in issues):
-                decision = "FAIL"          # release-gate rule: no unresolved P0/P1
+                decision = "FAIL" if role == "qa" else "REJECTED"     # release-gate rule: no unresolved P0/P1
             for i in issues:
-                self.o.store.add_defect(task.id, task.department, i, attempt)
+                did = self.o.store.add_defect(task.id, task.department, i, attempt)
+                if i.get("severity") in ("P0", "P1", "P2"):
+                    self.o.prs.ticket("defect", f"[{i.get('severity')}] {i.get('title', '')}"[:200],
+                                      f"Task `{task.id}` ({task.title})\n\n{i.get('detail', '')}\n\n**Steps:** {i.get('steps', '')}\n"
+                                      f"**Expected:** {i.get('expected', '')}\n**Actual:** {i.get('actual', '')}\n"
+                                      f"**Evidence:** {i.get('evidence', '')}", task.department, agent.id,
+                                      i.get("severity"), ref=did)
         if role == "security" and any(i.get("severity") in ("P0", "P1") for i in issues):
             decision = "REJECTED"
         return GateOutcome(role, decision, agent.id, out.get("summary", "")[:3000], issues)
 
     def gate_qa(self, task, wt, attempt):
         return self._agent_gate("qa", task, wt, attempt, prompts.QA_TAIL, schemas.QA_GATE, "gate_qa")
+
+    def gate_qa_review(self, task, wt, attempt):
+        """One independent call doing QA + code review (medium risk): same rigor, ~1 agent call fewer per task."""
+        out = self._agent_gate("qa_review", task, wt, attempt, prompts.QA_REVIEW_TAIL, schemas.REVIEW_GATE, "gate_qa_review")
+        return out
+
+    def gate_supervisor(self, task, wt, attempt):
+        recs = self.o.store.gate_records(task.id, attempt)
+        txt = "\n".join(f"- {r['gate']}: {r['decision']} by {self.o.registry.display(r['reviewer'])}: {(r['notes'] or '')[:300]}"
+                        for r in recs)
+        tail = prompts.SUPERVISOR_TAIL.replace("{gates}", txt.replace("{", "{{").replace("}", "}}"))
+        return self._agent_gate("supervisor", task, wt, attempt, tail, schemas.SUPERVISOR, "gate_supervisor")
 
     def gate_review(self, task, wt, attempt):
         return self._agent_gate("review", task, wt, attempt, prompts.REVIEW_TAIL, schemas.REVIEW_GATE, "gate_review")
@@ -163,6 +198,11 @@ class GatePipeline:
         records = self.o.store.gate_records(task.id, attempt)
         passed = {r["gate"] for r in records if r["decision"] in PASS_DECISIONS}
         missing = [g for g in self.required(risk) if g not in passed]
+        if missing and self.o.store.approved("override", task.id):
+            # the human is the supreme authority: an explicit, audited override stands in for missing gates
+            self.o.store.record_gate(task.id, attempt, "override", f"human:{self.o.human['name']}", "APPROVED",
+                                     self.o.git.sha("HEAD", cwd=wt), f"human override of: {', '.join(missing)}")
+            missing = []
         if missing:
             raise GateBypassError(f"{task.id}: gates not passed: {missing}")
         work_sha = task.result.get("work_sha")
@@ -170,7 +210,7 @@ class GatePipeline:
             raise GateBypassError(f"{task.id}: no recorded work commit")
         after = self.o.git.run("diff", "--name-only", f"{work_sha}..HEAD", "--", cwd=wt).splitlines()
         gate_globs = []
-        for role in ("qa", "review", "security"):
+        for role in ("qa", "review", "security", "supervisor"):
             gate_globs += self._gate_dept(role, task).write
         tampered = [p for p in after if p and not matches(p, gate_globs)]
         if tampered:

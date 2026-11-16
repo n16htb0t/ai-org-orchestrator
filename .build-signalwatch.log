@@ -67,3 +67,160 @@ discovery -> completed
 [orch 02:07:05] T-86aec54a work          backend-architect (sonnet)
 [orch 02:07:07] T-b4f5659a work          backend-architect (sonnet)
 [orch 02:07:11] T-86aec54a work          backend-architect (sonnet)
+[orch 02:15:20] T-286b3e3d work          Una · Competitive Intelligence Director (sonnet)
+[orch 02:15:20] T-86aec54a work          Rosa · Backend Architect (sonnet)
+[orch 02:15:20] T-b4f5659a work          Rosa · Backend Architect (sonnet)
+[orch 02:16:44] T-b4f5659a gate_qa       Dmitri · Test Data Engineer (sonnet)
+[orch 02:17:20] T-b4f5659a gate_review   Guido · Independent Reviewer (opus)
+[orch 02:17:36] T-86aec54a gate_qa       Mae · QA Manager Agent (sonnet)
+[orch 02:17:45] T-286b3e3d gate_review   Guido · Independent Reviewer (sonnet)
+[orch 02:18:07] T-286b3e3d -> completed
+[orch 02:18:07] T-b4f5659a gate_security Asha · Application Security Engineer (opus)
+[orch 02:18:15] T-6ee9d048 gate_qa       Mae · QA Manager Agent (sonnet)
+[orch 02:18:25] T-86aec54a gate_review   Guido · Independent Reviewer (sonnet)
+[orch 02:18:47] T-86aec54a -> completed
+[orch 02:18:47] T-bdbe110a work          Ezra · API Architect (sonnet)
+[orch 02:18:52] T-b4f5659a -> assigned
+[orch 02:18:52] T-b4f5659a work          Rosa · Backend Architect (sonnet)
+[orch 02:18:53] T-6ee9d048 gate_review   Guido · Independent Reviewer (opus)
+[orch 02:18:57] T-bdbe110a -> blocked
+[orch 02:18:57] T-dfd02e98 work          Rosa · Backend Architect (sonnet)
+[orch 02:19:34] T-6ee9d048 -> assigned
+[orch 02:19:34] T-6ee9d048 work          Dorothy · CI/CD Engineer (sonnet)
+[orch 02:19:43] T-dfd02e98 gate_qa       Mae · QA Manager Agent (sonnet)
+[orch 02:19:50] T-6ee9d048 gate_qa       Mae · QA Manager Agent (sonnet)
+[orch 02:19:56] T-b4f5659a gate_qa       Dmitri · Test Data Engineer (sonnet)
+[orch 02:20:11] T-dfd02e98 gate_review   Guido · Independent Reviewer (sonnet)
+[orch 02:20:25] T-6ee9d048 gate_review   Guido · Independent Reviewer (opus)
+[orch 02:20:25] T-dfd02e98 -> completed
+[orch 02:20:25] T-1178f9a3 work          Olin · Migration Specialist (sonnet)
+[orch 02:20:33] T-b4f5659a gate_review   Guido · Independent Reviewer (sonnet)
+[orch 02:20:47] T-b4f5659a -> failed
+[orch 02:20:47] T-f603dd56 work          Rosa · Backend Architect (sonnet)
+[orch 02:21:07] T-6ee9d048 gate_security Asha · Application Security Engineer (opus)
+[orch 02:21:40] T-f603dd56 gate_qa       Jean · Test Strategy Agent (sonnet)
+[orch 02:21:41] T-1178f9a3 gate_qa       Dmitri · Test Data Engineer (sonnet)
+[orch 02:21:47] T-6ee9d048 -> blocked
+[orch 02:21:47] T-0044bc4d work          Rosa · Backend Architect (sonnet)
+[orch 02:22:09] T-0044bc4d gate_qa       Dmitri · Test Data Engineer (sonnet)
+[orch 02:22:15] T-f603dd56 gate_review   Guido · Independent Reviewer (sonnet)
+[orch 02:22:25] T-0044bc4d gate_review   Guido · Independent Reviewer (sonnet)
+[orch 02:22:32] T-1178f9a3 gate_review   Guido · Independent Reviewer (sonnet)
+[orch 02:22:35] T-f603dd56 -> completed
+[orch 02:22:35] T-9dcea82e work          Dorothy · CI/CD Engineer (sonnet)
+[orch 02:22:40] T-0044bc4d -> completed
+[orch 02:22:40] T-3874bb14 work          Rosa · Backend Architect (sonnet)
+[orch 02:22:51] T-1178f9a3 -> completed
+[orch 02:22:51] T-01b8cdd8 work          Tessa · GitHub Scout (sonnet)
+[orch 02:23:15] T-01b8cdd8 -> assigned
+[orch 02:23:15] T-aa8389b1 work          Oskar · Requirements Analyst Agent (sonnet)
+[orch 02:23:18] T-9dcea82e -> backlog
+[orch 02:23:18] T-aa77eedf work          Herbert · Integration Architect (sonnet)
+[orch 02:23:36] T-3874bb14 gate_qa       Mae · QA Manager Agent (sonnet)
+[orch 02:23:38] T-aa77eedf -> blocked
+[orch 02:23:38] T-01b8cdd8 work          Tessa · GitHub Scout (sonnet)
+[orch 02:24:09] T-3874bb14 gate_review   Guido · Independent Reviewer (sonnet)
+[orch 02:24:14] T-aa8389b1 gate_qa       Umar · Requirements Traceability Agent (sonnet)
+[orch 02:24:22] T-3874bb14 -> completed
+[orch 02:24:22] T-cc641a5e work          Cleo · System Architect (opus)
+[orch 02:24:40] T-01b8cdd8 gate_review   Guido · Independent Reviewer (sonnet)
+[orch 02:24:51] T-aa8389b1 gate_review   Guido · Independent Reviewer (sonnet)
+[orch 02:24:56] T-01b8cdd8 -> completed
+[orch 02:24:56] T-b7e5f9c3 work          Herbert · Integration Architect (sonnet)
+[orch 02:25:09] T-aa8389b1 -> completed
+[orch 02:25:09] T-d04ad580 work          Penny · Product Strategy Agent (sonnet)
+[orch 02:25:22] T-d04ad580 gate_qa       Mae · QA Manager Agent (sonnet)
+[orch 02:25:40] T-d04ad580 gate_review   Guido · Independent Reviewer (sonnet)
+[orch 02:25:53] T-d04ad580 -> completed
+[orch 02:25:53] T-5fbc8767 work          Cynthia · Developer Onboarding Agent (haiku)
+[orch 02:27:01] T-b7e5f9c3 gate_qa       Rob · Integration Test Specialist (sonnet)
+[orch 02:27:17] T-5fbc8767 -> blocked
+[orch 02:27:17] T-1319bdd5 work          Dorothy · CI/CD Engineer (sonnet)
+[orch 02:27:36] T-b7e5f9c3 gate_review   Guido · Independent Reviewer (sonnet)
+[orch 02:27:54] T-1319bdd5 gate_qa       Rob · Integration Test Specialist (sonnet)
+[orch 02:28:04] T-b7e5f9c3 -> completed
+[orch 02:28:04] T-f458dba0 work          Herbert · Integration Architect (sonnet)
+[orch 02:28:08] T-1319bdd5 gate_review   Guido · Independent Reviewer (opus)
+[orch 02:28:15] T-cc641a5e gate_qa       Mae · QA Manager Agent (sonnet)
+[orch 02:28:18] T-f458dba0 -> assigned
+[orch 02:28:18] T-f458dba0 work          Herbert · Integration Architect (sonnet)
+[orch 02:28:40] T-1319bdd5 gate_security Geoffrey · Secrets Management Specialist (opus)
+[orch 02:28:49] T-f458dba0 gate_qa       Rob · Integration Test Specialist (sonnet)
+[orch 02:29:03] T-cc641a5e gate_review   Guido · Independent Reviewer (sonnet)
+[orch 02:29:09] T-1319bdd5 -> blocked
+[orch 02:29:09] T-a4dec1b4 work          Penny · Product Strategy Agent (sonnet)
+[orch 02:29:15] T-f458dba0 gate_review   Guido · Independent Reviewer (sonnet)
+[orch 02:29:24] T-a4dec1b4 gate_qa       Mae · QA Manager Agent (sonnet)
+[orch 02:29:30] T-cc641a5e -> completed
+[orch 02:29:30] T-5fb31c79 work          Rosa · Backend Architect (sonnet)
+[orch 02:29:32] T-f458dba0 -> completed
+[orch 02:29:32] T-05c3d47c work          Rosa · Backend Architect (sonnet)
+[orch 02:29:40] T-a4dec1b4 gate_review   Guido · Independent Reviewer (sonnet)
+[orch 02:29:45] T-05c3d47c gate_qa       Rob · Integration Test Specialist (sonnet)
+[orch 02:29:55] T-05c3d47c gate_review   Guido · Independent Reviewer (sonnet)
+[orch 02:29:57] T-a4dec1b4 -> completed
+[orch 02:29:57] T-cf8ca5eb work          Mateo · Infrastructure as Code Engineer (sonnet)
+[orch 02:30:04] T-05c3d47c -> completed
+[orch 02:30:04] T-68270585 work          Rosa · Backend Architect (sonnet)
+[orch 02:30:43] T-5fb31c79 gate_qa       Mae · QA Manager Agent (sonnet)
+[orch 02:30:46] T-cf8ca5eb gate_qa       Bill · Unit Test Specialist (sonnet)
+[orch 02:31:20] T-cf8ca5eb gate_review   Guido · Independent Reviewer (opus)
+[orch 02:31:34] T-5fb31c79 gate_review   Guido · Independent Reviewer (sonnet)
+[orch 02:31:52] T-68270585 -> assigned
+[orch 02:31:52] T-68270585 work          Rosa · Backend Architect (sonnet)
+[orch 02:31:57] T-5fb31c79 -> completed
+[orch 02:31:57] T-9a27f6f7 work          Cleo · System Architect (opus)
+[orch 02:32:19] T-68270585 gate_qa       Rob · Integration Test Specialist (sonnet)
+[orch 02:32:36] T-cf8ca5eb -> assigned
+[orch 02:32:36] T-cf8ca5eb work          Mateo · Infrastructure as Code Engineer (sonnet)
+[orch 02:32:46] T-68270585 gate_review   Guido · Independent Reviewer (sonnet)
+[orch 02:33:07] T-cf8ca5eb gate_qa       Bill · Unit Test Specialist (sonnet)
+[orch 02:33:11] T-68270585 -> completed
+[orch 02:33:11] T-295de394 work          Herbert · Integration Architect (sonnet)
+[orch 02:33:19] T-295de394 gate_qa       Rob · Integration Test Specialist (sonnet)
+[orch 02:33:42] T-295de394 gate_review   Guido · Independent Reviewer (sonnet)
+[orch 02:33:45] T-cf8ca5eb gate_review   Guido · Independent Reviewer (opus)
+[orch 02:33:54] T-295de394 -> completed
+[orch 02:33:54] T-58e74591 work          Herbert · Integration Architect (sonnet)
+[orch 02:34:05] T-58e74591 -> assigned
+[orch 02:34:05] T-58e74591 work          Herbert · Integration Architect (sonnet)
+[orch 02:34:42] T-58e74591 gate_qa       Rob · Integration Test Specialist (sonnet)
+[orch 02:34:55] T-cf8ca5eb gate_security Faye · Infrastructure Security Engineer (opus)
+[orch 02:35:05] T-58e74591 gate_review   Guido · Independent Reviewer (sonnet)
+[orch 02:35:22] T-58e74591 -> completed
+[orch 02:35:22] T-1d03b179 work          Penny · Product Strategy Agent (sonnet)
+[orch 02:35:39] T-1d03b179 gate_review   Guido · Independent Reviewer (sonnet)
+[orch 02:35:46] T-cf8ca5eb -> completed
+[orch 02:35:46] T-6163f63b work          Rosa · Backend Architect (sonnet)
+[orch 02:35:55] T-1d03b179 -> completed
+[orch 02:35:55] T-32425140 work          Viggo · Database Designer (sonnet)
+[orch 02:36:13] T-32425140 gate_qa       Dmitri · Test Data Engineer (sonnet)
+[orch 02:36:22] T-32425140 gate_review   Guido · Independent Reviewer (sonnet)
+[orch 02:36:22] T-6163f63b gate_qa       Mae · QA Manager Agent (sonnet)
+[orch 02:36:33] T-32425140 -> completed
+[orch 02:36:33] T-82df2afe work          Rosa · Backend Architect (sonnet)
+[orch 02:36:36] T-6163f63b gate_review   Guido · Independent Reviewer (sonnet)
+[orch 02:36:40] T-82df2afe -> assigned
+[orch 02:36:40] T-82df2afe work          Rosa · Backend Architect (sonnet)
+[orch 02:36:49] T-6163f63b -> completed
+[orch 02:36:49] T-bfa732c3 work          Liv · GraphQL Specialist (sonnet)
+[orch 02:36:51] T-82df2afe -> assigned
+[orch 02:36:51] T-82df2afe work          Rosa · Backend Architect (sonnet)
+[orch 02:37:06] T-82df2afe -> failed
+[orch 02:37:06] T-1197c930 work          Vale · Infrastructure Security Agent (sonnet)
+[orch 02:37:07] T-bfa732c3 gate_qa       Mae · QA Manager Agent (sonnet)
+[orch 02:37:31] T-bfa732c3 gate_review   Guido · Independent Reviewer (sonnet)
+[orch 02:37:33] T-1197c930 gate_qa       Mae · QA Manager Agent (sonnet)
+[orch 02:37:43] T-9a27f6f7 gate_qa       Dmitri · Test Data Engineer (sonnet)
+[orch 02:37:45] T-1197c930 gate_review   Guido · Independent Reviewer (opus)
+[orch 02:37:48] T-bfa732c3 -> completed
+[orch 02:37:48] T-d16643f3 work          Bruno · Environment Management Agent (sonnet)
+[orch 02:38:06] T-1197c930 gate_security Asha · Application Security Engineer (opus)
+[orch 02:38:10] T-d16643f3 gate_qa       Mae · QA Manager Agent (sonnet)
+[orch 02:38:21] T-d16643f3 gate_review   Guido · Independent Reviewer (opus)
+[orch 02:38:22] T-9a27f6f7 gate_review   Guido · Independent Reviewer (opus)
+[orch 02:38:44] T-1197c930 -> completed
+[orch 02:38:45] T-91b821f2 work          Dov · Contract Validation Agent (sonnet)
+[orch 02:38:52] T-d16643f3 gate_security Fiona · Vulnerability Assessment Agent (opus)
+[orch 02:39:00] T-91b821f2 -> blocked
+[orch 02:39:00] T-3b064aac work          Rosa · Backend Architect (sonnet)

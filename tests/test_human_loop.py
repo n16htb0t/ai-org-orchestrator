@@ -1,0 +1,268 @@
+"""Human-in-the-loop, memory, skills, org design, supervision, conflicts, GitHub commands."""
+import json
+import time
+
+from orchestrator.core.models import AgentResult
+
+from conftest import done, show, write
+
+BE = "project-source/backend/app/service.py"
+
+
+def add(o, **kw):
+    base = dict(title="Build service", department="backend", milestone="M1", risk="medium", complexity=2, acceptance=["ok"])
+    base.update(kw)
+    return o.create_task(**base)
+
+
+def work_ok(mock, path=BE):
+    mock.on(lambda c: c.purpose == "work", lambda c: (write(c, path if path else f"project-source/backend/app/{c.task_id}.py"), done())[1])
+
+
+def test_quota_limit_pauses_org_without_burning_attempts(org):
+    o, mock = org
+    n = {"i": 0}
+
+    def w(c):
+        n["i"] += 1
+        if n["i"] == 1:
+            return AgentResult(False, {}, model=c.model, error="You've hit your 5-hour limit · resets 3:50am", error_class="quota")
+        write(c, BE)
+        return done()
+    mock.on(lambda c: c.purpose == "work", w)
+    t = add(o)
+    o.run()
+    t = o.store.get_task(t.id)
+    assert t.status == "assigned" and t.attempts == 0                    # parked, not failed, no attempt lost
+    assert float(o.store.kv_get("pause_until")) > time.time()
+    assert o.control.paused()[0]
+    o.control.resume("human:test")
+    o.run()
+    assert o.store.get_task(t.id).status == "completed"
+
+
+def test_human_stop_parks_task_and_retry_resumes(org):
+    o, mock = org
+
+    def w(c):
+        o.control.stop(c.task_id, "human:test")                          # human hits Stop mid-run
+        write(c, BE)
+        return done()
+    mock.on(lambda c: c.purpose == "work", w)
+    t = add(o)
+    o.run()
+    assert o.store.get_task(t.id).status == "blocked"
+    work_ok(mock)
+    o.control.retry(t.id, "human:test")
+    o.run()
+    assert o.store.get_task(t.id).status == "completed"
+
+
+def test_notes_and_directives_reach_agents(org):
+    o, mock = org
+    work_ok(mock)
+    o.control.directive("Use structlog for all logging.", "human:You")
+    t = add(o)
+    o.control.note(t.id, "Endpoint must be paginated.", "human:You")
+    o.run()
+    call = next(c for c in mock.calls if c.purpose == "work")
+    assert "Use structlog for all logging." in call.system_prompt
+    assert "Endpoint must be paginated." in call.prompt and "highest priority" in call.prompt
+
+
+def test_blocking_question_waits_for_answer_then_resumes(org):
+    o, mock = org
+    n = {"i": 0}
+
+    def w(c):
+        n["i"] += 1
+        if n["i"] == 1:
+            r = done("need decision"); r["questions"] = [{"question": "Auto-track AI terms?", "options": ["yes", "approval"],
+                                                          "blocking": True}]
+            return r
+        write(c, BE)
+        return done()
+    mock.on(lambda c: c.purpose == "work", w)
+    t = add(o)
+    o.run()
+    assert o.store.get_task(t.id).status == "blocked"
+    q = o.store.q("SELECT id FROM approvals WHERE kind='question' AND status='pending'")[0]["id"]
+    o.control.answer(q, "Wait for approval in the dashboard", "human:You")
+    o.run()
+    t2 = o.store.get_task(t.id)
+    assert t2.status == "completed" and t2.attempts == 1
+    second = [c for c in mock.calls if c.purpose == "work"][1]
+    assert "Wait for approval in the dashboard" in second.prompt
+
+
+def test_memory_learns_from_rejections_and_agent_learnings(org):
+    o, mock = org
+    n = {"i": 0}
+
+    def w(c):
+        write(c, BE, f"v={c.task_id}{len(mock.calls)}\n")
+        r = done(); r["learnings"] = [{"text": "Settings load via pydantic-settings from env", "scope": "project"}]
+        return r
+    mock.on(lambda c: c.purpose == "work", w)
+
+    def review(c):
+        n["i"] += 1
+        if n["i"] == 1:
+            return {"decision": "REJECTED", "summary": "x", "issues": [{"severity": "P1", "title": "No input validation on query",
+                                                                         "detail": "validate"}]}
+        return {"decision": "APPROVED", "summary": "ok", "issues": []}
+    mock.on(lambda c: c.purpose == "gate_review", review)
+    add(o, title="Search service query endpoint")
+    o.run()
+    mem = o.store.q("SELECT department, source, text FROM memory")
+    assert any(m["source"] == "gate" and "input validation" in m["text"] and m["department"] == "backend" for m in mem)
+    assert any(m["source"] == "agent" and m["department"] is None for m in mem)
+    add(o, title="Another query endpoint with validation of search input")
+    o.run()
+    last = [c for c in mock.calls if c.purpose == "work"][-1]
+    assert "Team memory" in last.prompt and "input validation" in last.prompt
+    assert "pydantic-settings" in show(o, "integration", "shared/knowledge-base/MEMORY.md")
+    assert "input validation" in show(o, "integration", "departments/backend/LESSONS.md")
+
+
+def test_merge_conflict_resolved_in_place_without_redoing_work(org):
+    o, mock = org
+    o.ex["max_parallel"] = 1
+    a = add(o, title="A", result={"paths": ["x"]})
+    b = add(o, title="B", result={"paths": ["y"]})
+    mock.on(lambda c: c.purpose == "work", lambda c: (write(c, "project-source/backend/app/shared.py", f"owner={c.task_id}\n"), done())[1])
+    # run A fully; prepare B's branch from the old integration so it conflicts later
+    tb = o.store.get_task(b.id); tb.branch = f"dept/backend/{b.id}"; o.store.save_task(tb)
+    wt_b = o.git.worktree(b.id, tb.branch)
+    o.run_task(a.id)
+    (wt_b / "project-source/backend/app").mkdir(parents=True, exist_ok=True)
+    (wt_b / "project-source/backend/app/shared.py").write_text(f"owner={b.id}\n")
+    resolved = {}
+
+    def resolve(c):
+        (c.cwd / "project-source/backend/app/shared.py").write_text(f"owner={a.id}+{b.id}\n")
+        resolved["yes"] = True
+        return {"status": "resolved", "summary": "kept both"}
+    mock.on(lambda c: c.purpose == "resolve_conflict", resolve)
+    tb = o.store.get_task(b.id)
+    tb.attempts = 1; tb.result["work_sha"] = o.git.commit_all(wt_b, "B work", "dev"); tb.result["needs_sync"] = True
+    o.store.save_task(tb); o.store.set_status(tb, "assigned")
+    works_before = len([c for c in mock.calls if c.purpose == "work"])
+    o.run()
+    assert resolved and o.store.get_task(b.id).status == "completed"
+    assert len([c for c in mock.calls if c.purpose == "work"]) == works_before     # B's work not redone
+    assert show(o, "integration", "project-source/backend/app/shared.py") == f"owner={a.id}+{b.id}"
+
+
+def test_path_overlap_scheduling():
+    from orchestrator.core.engine import Orchestrator
+    ov = Orchestrator._paths_overlap
+    assert ov(["project-source/backend/app/models"], ["project-source/backend/app/models/post.py"])
+    assert not ov(["project-source/backend/app/api"], ["project-source/backend/app/models"])
+    assert not ov(["src/a"], ["src/ab"])
+
+
+def test_qa_review_and_supervisor_gates(org):
+    o, mock = org
+    o.policy["gates"]["medium"] = ["dept_tests", "qa_review"]
+    o.human["merge_approval"] = "supervisor"
+    work_ok(mock)
+    t = add(o)
+    o.run()
+    gates = [g["gate"] for g in o.store.gate_records(t.id)]
+    assert gates == ["dept_tests", "qa_review", "supervisor"]
+    sup = next(c for c in mock.calls if c.purpose == "gate_supervisor")
+    assert sup.agent_id == "chief-integration" and sup.model == "mock-cheap"
+    assert o.store.get_task(t.id).status == "completed"
+
+
+def test_merge_approval_human_and_override(org):
+    o, mock = org
+    o.human["merge_approval"] = "human"
+    work_ok(mock)
+    mock.on(lambda c: c.purpose == "gate_review", lambda c: {"decision": "REJECTED", "summary": "style", "issues": []})
+    t = add(o)
+    o.ex["max_attempts"] = 1
+    o.run()
+    assert o.store.get_task(t.id).status == "failed"
+    # the human is the supreme authority: override and retry -> merges despite the reviewer
+    aid = o.store.request_approval("override", t.id, "force merge"); o.store.decide_approval(aid, True, "human:You")
+    tt = o.store.get_task(t.id)
+    wt = o.git.worktree(t.id, tt.branch)
+    o.integrate(tt, wt, tt.attempts, "medium")
+    assert o.store.get_task(t.id).status == "completed"
+    assert any(g["gate"] == "override" for g in o.store.gate_records(t.id))
+
+
+def test_lead_can_hire_specialist_and_it_persists(org):
+    o, mock = org
+    mock.on(lambda c: c.purpose == "decompose", lambda c: {"summary": "s", "hire": [
+        {"id": "telethon-specialist", "title": "Telethon Collector Specialist", "focus": "Telegram MTProto collection"}],
+        "subtasks": [{"ref": "a", "title": "Telegram collector", "description": "d", "agent": "telethon-specialist",
+                      "acceptance": ["x"], "paths": ["project-source/backend/app/collectors/telegram.py"]},
+                     {"ref": "b", "title": "Collector tests", "description": "d", "agent": "backend-testing",
+                      "acceptance": ["y"], "paths": ["project-source/backend/tests/collectors"]}]})
+    work_ok(mock, path=None)
+    p = add(o, title="Telegram collection", complexity=4)
+    o.run()
+    assert "telethon-specialist" in o.registry.agents and o.registry.agents["telethon-specialist"].name
+    assert "telethon-specialist" in (o.repo / "orchestration/departments.toml").read_text()
+    kids = o.store.get_task(p.id).result["children"]
+    assert o.store.get_task(kids[0]).agent == "telethon-specialist"
+
+
+def test_org_design_disable_and_add(org):
+    o, _ = org
+    text = o.org.apply({"summary": "s", "disable": [{"department": "ux-design", "reason": "CLI only"},
+                                                    {"department": "qa", "reason": "nope"}],
+                        "add_specialists": [{"department": "backend", "id": "reddit-specialist", "title": "Reddit API Specialist",
+                                             "focus": "asyncpraw"}],
+                        "add_departments": [{"id": "threat-intel", "name": "Threat Intelligence", "lead_title": "TI Lead",
+                                             "specialists": [{"id": "cve-analyst", "title": "CVE Analyst"}],
+                                             "write": ["project-source/backend/app/threatintel/**"], "reason": "M11"}]})
+    from orchestrator.registry.registry import Registry
+    r = Registry.load(o.repo / "orchestration/departments.toml")
+    assert "ux-design" not in r.departments and "qa" in r.departments          # protected department kept
+    assert "reddit-specialist" in r.agents and "threat-intel" in r.departments
+    assert "threat-intel" in show(o, "integration", "orchestration/departments.toml")
+
+
+def test_skills_listed_for_assigned_agents(org, tmp_path):
+    o, mock = org
+    sk = tmp_path / "fastapi-patterns"; sk.mkdir()
+    (sk / "SKILL.md").write_text("---\nname: fastapi-patterns\ndescription: FastAPI conventions for routers and deps\n---\nUse APIRouter...\n")
+    o.skills.add(str(sk))
+    o.skills.global_ = ["fastapi-patterns"]
+    work_ok(mock)
+    add(o)
+    o.run()
+    call = next(c for c in mock.calls if c.purpose == "work")
+    assert "fastapi-patterns: FastAPI conventions" in call.system_prompt
+    assert "orchestration/skills/fastapi-patterns/SKILL.md" in call.system_prompt
+
+
+def test_watchdog_pauses_on_spend_spike_and_flags_slow_runs(org):
+    o, _ = org
+    o.watchdog.spend_15min = 0.5
+    o.store.x("INSERT INTO usage(ts,task_id,agent,department,purpose,model,input_tokens,output_tokens,cache_read,cache_write,"
+              "cost_usd,duration_sec,success) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+              (time.time(), "T-x", "a", "backend", "work", "m", 1, 1, 0, 0, 1.0, 1, 1))
+    o.store.x("INSERT INTO runs(task_id,agent,department,purpose,model,started,status) VALUES(?,?,?,?,?,?,?)",
+              ("T-x", "backend-architect", "backend", "work", "m", time.time() - 3600, "running"))
+    fired = o.watchdog.tick(force=True)
+    assert "spend_spike" in fired and "slow_run" in fired and o.control.paused()[0]
+    assert json.loads(o.store.kv_get("watchdog_alerts"))
+
+
+def test_github_owner_commands(org):
+    o, mock = org
+    o.human["handle"] = "@owner"
+    t = add(o)
+    t.result["pr_number"] = 7; o.store.save_task(t)
+    posted = []
+    o.prs.comment = lambda n, a, txt: posted.append((n, txt))
+    assert o.prs.apply_command(7, "/hold") == 1 and o.prs.held(t.id)
+    assert o.prs.apply_command(7, "/unhold") == 1 and not o.prs.held(t.id)
+    assert o.prs.apply_command(7, "/note use asyncpg") == 1
+    assert any("use asyncpg" in n["text"] for n in o.store.notes_for(t.id))
+    assert o.prs.apply_command(99, "/hold") == 0                         # unknown PR ignored

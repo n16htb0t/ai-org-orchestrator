@@ -12,6 +12,36 @@ handle = ""                       # GitHub handle, e.g. "@octocat"
 title = "Project Owner & Main Reviewer"
 review_level = "critical"         # tasks at/above this effective risk wait for your review: low|medium|high|critical
 milestone_signoff = true          # each finished milestone waits for your sign-off before the next one starts
+merge_approval = "supervisor"     # who approves merging a task branch: auto | supervisor | human
+                                  # (you can always /hold or /changes from GitHub or the dashboard)
+
+# Per-project org design (departments + agents). Automated by default; you can intervene.
+[org]
+design_after_discovery = true     # Org Designer tailors departments/specialists to this project
+auto_apply = true                 # apply without waiting for you (you get a notification and can revert)
+max_hires_per_department = 3      # leads may hire new specialists on the fly
+
+[github]
+sync = true                       # PRs per task, issues for defects/requests/questions, releases, owner commands
+push = true
+poll_sec = 30
+
+[notify]
+url = ""                          # ntfy topic URL or Discord/Slack/generic webhook (or env ORCH_NOTIFY_URL)
+kind = "ntfy"                     # ntfy | discord | slack | webhook
+events = ["question", "approval", "failed", "milestone", "quota", "org"]
+
+# Supervision loop (agents, subagents and the human loop): alerts + automatic safety actions.
+[watchdog]
+tick_sec = 30
+slow_run_min = 20
+rework_attempts = 2
+max_spend_per_15min_usd = 15     # exceeding it pauses the org until you resume
+human_stale_min = 30             # remind you about items waiting this long
+stall_min = 45
+
+[skills]
+global = []                       # skill names (orchestration/skills/<name>) every agent sees
 
 # Competitive-intelligence scans (department: competitive-intelligence).
 [scout]
@@ -19,7 +49,10 @@ after_milestone_signoff = true    # rescan the landscape each time you sign off 
 max_proposals = 8
 
 [execution]
-max_parallel = 3              # concurrent agent runs
+max_parallel = 4              # concurrent agent runs
+max_parallel_per_department = 2   # plus: tasks whose predicted `paths` overlap never run together
+wait_for_human = true         # keep running while items wait on a human (answers/approvals resume work at once)
+quota_pause_min = 30          # when the model provider reports a usage limit without a reset time
 max_attempts = 3              # owner attempts per task before escalation
 agent_timeout_sec = 2400      # wall clock per agent run
 max_delegation_depth = 2      # PM -> lead -> specialist
@@ -71,7 +104,7 @@ max_doc_excerpt_chars = 700
 # Gate pipelines per risk level. dept_tests = deterministic command; others are agent gates.
 [gates]
 low = ["dept_tests", "review"]
-medium = ["dept_tests", "qa", "review"]
+medium = ["dept_tests", "qa_review"]   # one combined QA+review call saves ~1 agent call per task
 high = ["dept_tests", "qa", "review", "security"]
 critical = ["dept_tests", "qa", "review", "security", "human"]
 

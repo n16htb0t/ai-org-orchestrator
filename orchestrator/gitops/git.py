@@ -113,6 +113,30 @@ class Git:
         self.run("merge", "--abort", cwd=wt, check=False)
         return False, files or p.stderr[-500:]
 
+    def merge_keep_conflicts(self, wt: Path) -> tuple[bool, str]:
+        """Merge integration into the task branch, leaving conflict markers in place for the agent to resolve."""
+        p = subprocess.run(["git", *ORCH_IDENTITY, "merge", "--no-edit", "-q", self.int_ref],
+                           cwd=wt, capture_output=True, text=True)
+        if p.returncode == 0:
+            return True, ""
+        files = self.run("diff", "--name-only", "--diff-filter=U", cwd=wt, check=False)
+        if not files:      # failed for another reason (dirty tree etc.)
+            self.run("merge", "--abort", cwd=wt, check=False)
+            return False, p.stderr[-300:]
+        return False, " ".join(files.split())
+
+    def unresolved(self, wt: Path) -> list[str]:
+        out = self.run("diff", "--name-only", "--diff-filter=U", cwd=wt, check=False).split()
+        marked = []
+        for f in self.run("diff", "--name-only", "HEAD", cwd=wt, check=False).split():
+            fp = wt / f
+            try:
+                if fp.is_file() and "<<<<<<< " in fp.read_text(errors="ignore"):
+                    marked.append(f)
+            except OSError:
+                pass
+        return sorted(set(out) | set(marked))
+
     def ff_integration(self, sha: str) -> None:
         """Fast-forward the integration branch to an already-tested merge commit."""
         with self.lock:

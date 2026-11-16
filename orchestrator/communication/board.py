@@ -70,6 +70,7 @@ class Board:
         files["quality/traceability.md"] = "# Requirements traceability matrix\n\n" + _table(
             trace, ["requirement", "task", "title", "status", "gates"])
         files.update(self.department_files(tasks))
+        files.update(self.o.memory.files())
         from ..dashboard.metrics import metrics
         m = metrics(self.o)
         files["tasks/STATUS.md"] = (f"# Orchestration status\n\n- Progress: {m['project']['progress_pct']}%\n"

@@ -83,7 +83,8 @@ def test_parallel_calls_cannot_overshoot_department_budget(org):
         write(c, f"project-source/backend/app/{c.task_id}.py")
         return done()
     mock.on(lambda c: c.purpose == "work", slow)
-    add(o, title="one", risk="low"); add(o, title="two", risk="low")
+    add(o, title="one", risk="low", result={"paths": ["project-source/backend/app/one"]})
+    add(o, title="two", risk="low", result={"paths": ["project-source/backend/app/two"]})   # disjoint -> parallel
     threading.Timer(0.5, gate.set).start()
     o.run(max_tasks=2)
     st = sorted(t.status for t in o.store.tasks(department="backend"))

@@ -7,9 +7,10 @@ import os, re, subprocess, sys, tomllib
 
 PROTECTED = ["orchestration/**", ".github/CODEOWNERS", ".github/workflows/orch-*.yml", ".github/scripts/**",
              "vision-board/**", "tasks/**", ".orch/**", "departments/*/HISTORY.md", "departments/*/BOARD.md",
-             "quality/defects/**", "quality/traceability.md"]
+             "departments/*/LESSONS.md", "shared/knowledge-base/MEMORY.md", "quality/defects/**", "quality/traceability.md"]
 SYSTEM = ["tasks/**", "vision-board/**", "quality/defects/**", "quality/traceability.md",
-          "departments/*/HISTORY.md", "departments/*/BOARD.md"]
+          "departments/*/HISTORY.md", "departments/*/BOARD.md", "departments/*/LESSONS.md",
+          "shared/knowledge-base/MEMORY.md", "orchestration/departments.toml"]
 
 
 def rx(glob):

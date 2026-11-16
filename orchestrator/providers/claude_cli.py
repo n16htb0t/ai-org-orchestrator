@@ -76,6 +76,8 @@ class ClaudeCLIProvider(Provider):
                                     stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, start_new_session=True)
         except FileNotFoundError:
             return AgentResult(False, {}, model=call.model, error="claude CLI not found", error_class="fatal")
+        if callable(call.on_start):
+            call.on_start(proc.pid)
         killed = {"timeout": False}
 
         def watchdog():
@@ -133,9 +135,13 @@ class ClaudeCLIProvider(Provider):
             cache_write_tokens=int(u.get("cache_creation_input_tokens", 0)),
             cost_usd=float(data.get("total_cost_usd", 0.0)), duration_sec=dur,
         )
+        text = str(data.get("result", ""))
+        if "hit your" in text.lower() and "limit" in text.lower():
+            res.ok, res.error, res.error_class = False, text[-300:], "quota"   # plan usage limit, not a task failure
+            return res
         if not res.ok:
             sub = str(data.get("subtype", ""))
-            res.error = f"{sub}: {str(data.get('result', ''))[-600:]}"
+            res.error = f"{sub}: {text[-600:]}"
             if "budget" in sub:
                 res.error_class = "budget"
             elif "max_turns" in sub:

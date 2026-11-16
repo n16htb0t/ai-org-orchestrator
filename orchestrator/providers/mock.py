@@ -34,7 +34,9 @@ class MockProvider(Provider):
     def default(call: AgentCall) -> dict:
         if call.purpose == "gate_qa":
             return {"decision": "PASS", "summary": "mock qa pass", "issues": [], "tests_run": ["mock"]}
-        if call.purpose in ("gate_review", "gate_security"):
+        if call.purpose == "resolve_conflict":
+            return {"status": "resolved", "summary": "mock resolve"}
+        if call.purpose in ("gate_review", "gate_security", "gate_qa_review", "gate_supervisor"):
             return {"decision": "APPROVED", "summary": "mock approve", "issues": []}
         if call.purpose == "decompose":
             return {"summary": "no split", "subtasks": [], "requests": []}

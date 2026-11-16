@@ -23,3 +23,11 @@ class BudgetExceeded(OrchestratorError):
 
 class ConfigError(OrchestratorError):
     pass
+
+
+class TaskStopped(OrchestratorError):
+    """A human stopped this task; it parks as blocked until resumed."""
+
+
+class QuotaPause(OrchestratorError):
+    """The model provider reported a usage limit. Not the task's fault: it goes back to the queue unchanged."""
