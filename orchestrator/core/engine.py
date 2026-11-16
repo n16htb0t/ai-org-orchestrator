@@ -193,6 +193,25 @@ class Orchestrator:
                 self.store.set_status(t, "assigned", reason="recovered after restart")
         for r in self.store.q("SELECT id FROM runs WHERE status='running'"):
             self.store.end_run(r["id"], False, "interrupted by restart")
+        self.kill_orphan_agents()
+
+    def kill_orphan_agents(self) -> None:
+        """Agents left over from a crashed orchestrator would keep editing worktrees we are about to reuse."""
+        import os
+        import signal
+        root = str(self.git.wt_root)
+        for pid in filter(str.isdigit, os.listdir("/proc") if os.path.isdir("/proc") else []):
+            try:
+                cwd = os.readlink(f"/proc/{pid}/cwd")
+                cmd = open(f"/proc/{pid}/cmdline", "rb").read().split(b"\0")
+            except OSError:
+                continue
+            if cwd.startswith(root) and any(c.endswith(b"claude") for c in cmd[:1]) and int(pid) != os.getpid():
+                try:
+                    os.kill(int(pid), signal.SIGKILL)
+                    self.store.event("orphan_agent_killed", None, "orchestrator", pid=int(pid), cwd=cwd)
+                except OSError:
+                    pass
 
     def _reject(self, task: Task, reason: str, feedback: str) -> None:
         task.feedback.append(feedback[:3000])

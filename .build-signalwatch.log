@@ -44,3 +44,6 @@ discovery -> completed
 [orch 02:04:09] T-7f81cff2 -> completed
 [orch 02:04:09] T-2037689c work          database-designer (sonnet)
 [orch 02:04:13] T-cf227ae4 gate_qa       test-data (sonnet)
+[orch 02:04:40] T-cab36c8d work          backend-architect (sonnet)
+[orch 02:04:40] T-327ebacc work          iac-engineer (sonnet)
+[orch 02:04:40] T-cf227ae4 gate_qa       test-data (sonnet)
