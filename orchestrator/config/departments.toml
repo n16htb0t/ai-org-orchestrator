@@ -9,11 +9,16 @@
 #   budget_usd     department spend ceiling (notional list price)
 #   min_risk       risk floor for tasks owned by this department
 #   tools          Claude Code tools its agents may use
-#   skills         optional: skill names (orchestration/skills/<name>/SKILL.md) its agents see;
+#   skills         optional: skill names ({cfg}skills/<name>/SKILL.md) its agents see;
 #                  specialists may list extra `skills` of their own
 #   gate_role      optional: qa | review | security (department acts as that quality gate)
 #
-# `{src}` expands to the project's source root (policy.toml: project.source_root).
+# Path tokens (orchestrator/core/layout.py), expanded from policy.toml [project]:
+#   {src}  product source root (source_root, e.g. "app")           -> "{src}/backend/**"
+#   {org}  orchestration history root (org_root + "/", e.g. ".ai-org/"; "" in legacy repos)
+#   {spec} folder of the PROJECT_*.md files (".ai-org/spec/"; "" in legacy repos)
+#   {cfg}  this config folder (".ai-org/config/"; "orchestration/" in legacy repos)
+# Folder README.md files (app/README.md, .ai-org/**/README.md outside departments/<id>/) are human/orchestrator-owned.
 
 [[department]]
 id = "project-management"
@@ -23,7 +28,7 @@ specialists = [
   { id = "pm-planner", title = "Delivery Planner", focus = "milestone decomposition, dependencies, sequencing" },
   { id = "pm-reporter", title = "Status Reporter", focus = "status reports, risk register upkeep" },
 ]
-write = ["PROJECT_STATUS.md", "PROJECT_ROADMAP.md", "PROJECT_RISKS.md", "departments/project-management/**"]
+write = ["{spec}PROJECT_STATUS.md", "{spec}PROJECT_ROADMAP.md", "{spec}PROJECT_RISKS.md", "{org}departments/project-management/**"]
 tier = "strong"
 budget_usd = 30
 min_risk = "low"
@@ -45,7 +50,7 @@ specialists = [
   { id = "product-roadmap", title = "Product Roadmap Agent" },
   { id = "acceptance-criteria", title = "Acceptance Criteria Agent" },
 ]
-write = ["PROJECT_VISION.md", "PROJECT_REQUIREMENTS.md", "PROJECT_SCOPE.md", "PROJECT_SUCCESS_CRITERIA.md", "PROJECT_ARCHITECTURE.md", "PROJECT_ROADMAP.md", "PROJECT_RISKS.md", "PROJECT_STATUS.md", "shared/requirements/**", "departments/product/**"]
+write = ["{spec}PROJECT_VISION.md", "{spec}PROJECT_REQUIREMENTS.md", "{spec}PROJECT_SCOPE.md", "{spec}PROJECT_SUCCESS_CRITERIA.md", "{spec}PROJECT_ARCHITECTURE.md", "{spec}PROJECT_ROADMAP.md", "{spec}PROJECT_RISKS.md", "{spec}PROJECT_STATUS.md", "{org}shared/requirements/**", "{org}departments/product/**"]
 tier = "standard"
 budget_usd = 25
 min_risk = "low"
@@ -65,7 +70,7 @@ specialists = [
   { id = "feasibility", title = "Feasibility Analyst" },
   { id = "research-verification", title = "Research Verification Agent" },
 ]
-write = ["departments/research/**", "shared/knowledge-base/research/**"]
+write = ["{org}departments/research/**", "{org}shared/knowledge-base/research/**"]
 tier = "standard"
 budget_usd = 20
 min_risk = "low"
@@ -82,7 +87,7 @@ specialists = [
   { id = "oss-reuse-analyst", title = "Open-Source Reuse Analyst", focus = "libraries/components we can reuse instead of building; maturity and maintenance" },
   { id = "license-analyst", title = "License Compliance Analyst", focus = "license compatibility (MIT/Apache/BSD ok; GPL/AGPL/SSPL flagged)" },
 ]
-write = ["departments/competitive-intelligence/**", "shared/knowledge-base/competitors/**"]
+write = ["{org}departments/competitive-intelligence/**", "{org}shared/knowledge-base/competitors/**"]
 tier = "standard"
 budget_usd = 15
 min_risk = "low"
@@ -104,8 +109,8 @@ specialists = [
   { id = "scalability-architect", title = "Scalability Architect" },
   { id = "architecture-review", title = "Architecture Review Agent" },
 ]
-write = ["PROJECT_ARCHITECTURE.md", "shared/specifications/**", "shared/approved-decisions/**", "shared/interfaces/**", "departments/architecture/**"]
-exclude = ["shared/specifications/design/**", "shared/specifications/security/**", "shared/specifications/database/**"]
+write = ["{spec}PROJECT_ARCHITECTURE.md", "{org}shared/specifications/**", "{org}shared/approved-decisions/**", "{org}shared/interfaces/**", "{org}departments/architecture/**"]
+exclude = ["{org}shared/specifications/design/**", "{org}shared/specifications/security/**", "{org}shared/specifications/database/**"]
 tier = "strong"
 budget_usd = 30
 min_risk = "medium"
@@ -125,7 +130,7 @@ specialists = [
   { id = "interaction-designer", title = "Interaction Designer" },
   { id = "design-qa", title = "Design QA Agent" },
 ]
-write = ["departments/ux-design/**", "shared/specifications/design/**"]
+write = ["{org}departments/ux-design/**", "{org}shared/specifications/design/**"]
 tier = "standard"
 budget_usd = 15
 min_risk = "low"
@@ -147,7 +152,7 @@ specialists = [
   { id = "backend-performance", title = "Backend Performance Engineer" },
   { id = "backend-testing", title = "Backend Testing Engineer" },
 ]
-write = ["{src}/backend/**", "departments/backend/**"]
+write = ["{src}/backend/**", "{org}departments/backend/**"]
 exclude = ["{src}/backend/alembic/**", "{src}/backend/alembic.ini", "{src}/backend/app/ai/**", "{src}/backend/Dockerfile"]
 tier = "standard"
 budget_usd = 60
@@ -170,7 +175,7 @@ specialists = [
   { id = "frontend-performance", title = "Frontend Performance Engineer" },
   { id = "frontend-testing", title = "Frontend Testing Engineer" },
 ]
-write = ["{src}/frontend/**", "departments/frontend/**"]
+write = ["{src}/frontend/**", "{org}departments/frontend/**"]
 exclude = ["{src}/frontend/Dockerfile"]
 tier = "standard"
 budget_usd = 45
@@ -193,7 +198,7 @@ specialists = [
   { id = "api-testing", title = "API Testing Engineer" },
   { id = "contract-validation", title = "Contract Validation Agent" },
 ]
-write = ["shared/contracts/**", "departments/api/**"]
+write = ["{org}shared/contracts/**", "{org}departments/api/**"]
 tier = "standard"
 budget_usd = 25
 min_risk = "medium"
@@ -215,7 +220,7 @@ specialists = [
   { id = "ai-testing", title = "AI Testing Specialist" },
   { id = "ai-performance", title = "AI Performance Optimizer" },
 ]
-write = ["{src}/backend/app/ai/**", "{src}/ml/**", "departments/ai-engineering/**"]
+write = ["{src}/backend/app/ai/**", "{src}/ml/**", "{org}departments/ai-engineering/**"]
 tier = "standard"
 budget_usd = 40
 min_risk = "medium"
@@ -236,7 +241,7 @@ specialists = [
   { id = "backup-recovery", title = "Backup and Recovery Specialist" },
   { id = "data-security", title = "Data Security Specialist" },
 ]
-write = ["{src}/backend/alembic/**", "{src}/backend/alembic.ini", "{src}/db/**", "shared/specifications/database/**", "departments/data-engineering/**"]
+write = ["{src}/backend/alembic/**", "{src}/backend/alembic.ini", "{src}/db/**", "{org}shared/specifications/database/**", "{org}departments/data-engineering/**"]
 tier = "standard"
 budget_usd = 25
 min_risk = "medium"
@@ -259,7 +264,7 @@ specialists = [
   { id = "e2e-testing", title = "End-to-End Testing Agent" },
   { id = "release-prep", title = "Release Preparation Agent" },
 ]
-write = ["integration/**", "departments/merger-integration/**", "{src}/tests/integration/**", "{src}/tests/e2e/**"]
+write = ["{org}integration/**", "{org}departments/merger-integration/**", "{src}/tests/integration/**", "{src}/tests/e2e/**"]
 tier = "standard"
 budget_usd = 20
 min_risk = "medium"
@@ -303,7 +308,7 @@ specialists = [
   { id = "fix-verification", title = "Fix Verification Agent" },
   { id = "regression-verification", title = "Regression Verification Agent" },
 ]
-write = ["quality/**", "departments/qa/**"]
+write = ["{org}quality/**", "{org}departments/qa/**"]
 tier = "standard"
 budget_usd = 45
 min_risk = "low"
@@ -325,7 +330,7 @@ specialists = [
   { id = "performance-review", title = "Performance Review Agent" },
   { id = "final-release-review", title = "Final Release Review Agent" },
 ]
-write = ["reviews/**", "departments/reviewer/**"]
+write = ["{org}reviews/**", "{org}departments/reviewer/**"]
 tier = "strong"
 budget_usd = 40
 min_risk = "low"
@@ -348,7 +353,7 @@ specialists = [
   { id = "secrets-management", title = "Secrets Management Specialist" },
   { id = "privacy-compliance", title = "Privacy Compliance Specialist" },
 ]
-write = ["departments/security/**", "shared/specifications/security/**"]
+write = ["{org}departments/security/**", "{org}shared/specifications/security/**"]
 tier = "strong"
 budget_usd = 35
 min_risk = "medium"
@@ -368,7 +373,7 @@ specialists = [
   { id = "build-release", title = "Build and Release Engineer" },
   { id = "infra-security-agent", title = "Infrastructure Security Agent" },
 ]
-write = ["infrastructure/**", "{src}/docker-compose*.yml", "{src}/.env.example", "{src}/**/Dockerfile", "{src}/infra/**", "{src}/Caddyfile", "{src}/Makefile", "departments/devops/**", ".github/workflows/project-*.yml"]
+write = ["{src}/infrastructure/**", "{src}/docker-compose*.yml", "{src}/.env.example", "{src}/**/Dockerfile", "{src}/infra/**", "{src}/Caddyfile", "{src}/Makefile", "{org}departments/devops/**", ".github/workflows/project-*.yml"]
 tier = "standard"
 budget_usd = 25
 min_risk = "high"
@@ -389,7 +394,7 @@ specialists = [
   { id = "disaster-recovery", title = "Disaster Recovery Specialist" },
   { id = "capacity-planning", title = "Capacity Planning Agent" },
 ]
-write = ["monitoring/**", "departments/sre/**"]
+write = ["{org}monitoring/**", "{org}departments/sre/**"]
 tier = "standard"
 budget_usd = 15
 min_risk = "medium"
@@ -408,8 +413,8 @@ specialists = [
   { id = "release-notes", title = "Release Notes Agent" },
   { id = "kb-maintenance", title = "Knowledge Base Maintenance Agent" },
 ]
-write = ["docs/**", "{src}/README.md", "{src}/docs/**", "departments/documentation/**", "shared/knowledge-base/**"]
-exclude = ["shared/knowledge-base/research/**"]
+write = ["{src}/docs/**", "{src}/README.md", "{org}departments/documentation/**", "{org}shared/knowledge-base/**"]
+exclude = ["{org}shared/knowledge-base/research/**"]
 tier = "cheap"
 budget_usd = 10
 min_risk = "low"
@@ -428,7 +433,7 @@ specialists = [
   { id = "feature-improvement", title = "Feature Improvement Analyst" },
   { id = "reliability-improvement", title = "Reliability Improvement Agent" },
 ]
-write = ["departments/maintenance/**"]
+write = ["{org}departments/maintenance/**"]
 tier = "cheap"
 budget_usd = 10
 min_risk = "low"

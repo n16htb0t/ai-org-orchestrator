@@ -14,13 +14,13 @@ class GitError(RuntimeError):
 
 
 class Git:
-    def __init__(self, repo: Path, main: str = "main", integration: str = "integration"):
+    def __init__(self, repo: Path, main: str = "main", integration: str = "integration", wt_root: Path | None = None):
         self.repo = Path(repo)
         self.main = main
         self.integration = integration
         self.int_ref = f"refs/heads/{integration}"
         self.lock = threading.RLock()   # serialize ref-mutating operations on the shared repo
-        self.wt_root = self.repo / ".orch" / "worktrees"
+        self.wt_root = Path(wt_root) if wt_root else self.repo / ".orch" / "worktrees"
 
     def run(self, *args: str, cwd: Path | None = None, check: bool = True, identity: str | None = None) -> str:
         ident = ["-c", f"user.name={identity}", "-c", "user.email=agents@localhost"] if identity else ORCH_IDENTITY

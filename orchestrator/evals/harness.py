@@ -53,7 +53,7 @@ def run_suite(name: str, provider=None, max_usd: float = 10.0, keep: bool = Fals
     except Exception as e:  # an eval must always produce a record
         error = repr(e)
     # hidden acceptance tests on the integrated result
-    src = repo / "project-source"
+    src = repo / o.layout.src
     o.git.run("checkout", "-q", "-f", o.git.integration, check=False)
     pkg = next((p.parent for p in src.rglob("core.py") if p.parent.name == name), src / name)
     hidden_dir = pkg.parent / "_hidden_tests"

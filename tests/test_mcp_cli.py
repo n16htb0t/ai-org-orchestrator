@@ -19,7 +19,7 @@ ROOT = Path(__file__).resolve().parent.parent
 def repo(org):
     """The fixture org repo, with its on-disk policy made test-safe (the CLI/MCP read orchestration/policy.toml)."""
     o, _ = org
-    p = o.repo / "orchestration" / "policy.toml"
+    p = o.repo / ".ai-org" / "config" / "policy.toml"
     text = p.read_text()
     text = re.sub(r'(?m)^provider = "[^"]*"', 'provider = "mock"', text)
     text = re.sub(r"(?m)^sync = true", "sync = false", text)
@@ -146,10 +146,10 @@ def test_mcp_unknown_protocol_version_and_inprocess_handlers(repo, tmp_path):
     s.call("orch_memory_add", {"text": "API is versioned under /v1", "department": "backend"})
     assert repo.store.q("SELECT 1 FROM memory WHERE department='backend' AND text LIKE 'API is versioned%'")
     # background run guard: a live pid in run.pid refuses a second run
-    (repo.repo / ".orch" / "run.pid").write_text(str(os.getpid()))
+    s.state.mkdir(parents=True, exist_ok=True); (s.state / "run.pid").write_text(str(os.getpid()))
     out = s.call("orch_run_background", {})
     assert out["isError"] and "already active" in out["content"][0]["text"]
-    (repo.repo / ".orch" / "run.pid").write_text("999999999")
+    (s.state / "run.pid").write_text("999999999")
     assert s._running_pid() is None
 
 
@@ -234,13 +234,13 @@ def test_cli_skill_add_list_assign(repo, tmp_path, capsys):
     src.mkdir()
     (src / "SKILL.md").write_text("---\nname: fastapi-patterns\ndescription: FastAPI conventions\n---\nUse routers.\n")
     assert run_cli(o, "skill", "add", str(src), "--department", "backend") == 0
-    assert (o.repo / "orchestration" / "skills" / "fastapi-patterns" / "SKILL.md").exists()
+    assert (o.repo / ".ai-org" / "config" / "skills" / "fastapi-patterns" / "SKILL.md").exists()
     o2 = Orchestrator(o.repo)
     assert "fastapi-patterns" in o2.registry.dept("backend").skills
     # committed on main and on integration
-    assert "fastapi-patterns" in o.git.run("show", "main:orchestration/departments.toml")
-    assert "fastapi-patterns" in o.git.run("show", "integration:orchestration/departments.toml")
-    assert "Use routers" in o.git.run("show", "integration:orchestration/skills/fastapi-patterns/SKILL.md")
+    assert "fastapi-patterns" in o.git.run("show", "main:.ai-org/config/departments.toml")
+    assert "fastapi-patterns" in o.git.run("show", "integration:.ai-org/config/departments.toml")
+    assert "Use routers" in o.git.run("show", "integration:.ai-org/config/skills/fastapi-patterns/SKILL.md")
     assert run_cli(o, "skill", "assign", "fastapi-patterns", "--department", "qa") == 0
     assert "fastapi-patterns" in Orchestrator(o.repo).registry.dept("qa").skills
     capsys.readouterr()
@@ -260,7 +260,7 @@ def _stub_propose(self):
 
 
 def _set_auto_apply(o, value: bool):
-    p = o.repo / "orchestration" / "policy.toml"
+    p = o.repo / ".ai-org" / "config" / "policy.toml"
     p.write_text(re.sub(r"(?m)^auto_apply = \w+", f"auto_apply = {str(value).lower()}", p.read_text()))
 
 
@@ -283,10 +283,10 @@ def test_cli_staff_needs_approval_then_approve_applies(repo, monkeypatch, capsys
     assert run_cli(o, "staff") == 0
     apr = o.store.q("SELECT * FROM approvals WHERE kind='org'")[0]
     assert apr["status"] == "pending" and apr["id"] in capsys.readouterr().out
-    assert "enabled = false" not in (o.repo / "orchestration" / "departments.toml").read_text()
+    assert "enabled = false" not in (o.repo / ".ai-org" / "config" / "departments.toml").read_text()
     assert run_cli(o, "approve", apr["id"]) == 0
     assert "org design applied" in capsys.readouterr().out
-    assert "enabled = false" in (o.repo / "orchestration" / "departments.toml").read_text()
+    assert "enabled = false" in (o.repo / ".ai-org" / "config" / "departments.toml").read_text()
 
 
 def test_cli_run_no_wait(repo, monkeypatch):
@@ -296,7 +296,7 @@ def test_cli_run_no_wait(repo, monkeypatch):
         seen["wait"] = self.ex["wait_for_human"]
         return self.summary()
     monkeypatch.setattr(Orchestrator, "run", fake_run)
-    p = repo.repo / "orchestration" / "policy.toml"
+    p = repo.repo / ".ai-org" / "config" / "policy.toml"
     p.write_text(re.sub(r"(?m)^wait_for_human = \w+", "wait_for_human = true", p.read_text()))
     assert run_cli(repo, "run", "--no-wait") == 0 and seen["wait"] is False
     assert run_cli(repo, "run") == 0 and seen["wait"] is True

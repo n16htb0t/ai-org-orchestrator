@@ -1,16 +1,49 @@
 #!/usr/bin/env python3
 """CI enforcement of department ownership (independent of the orchestrator process).
 
-Branch `dept/<department>/<task>` may only change paths that department owns (orchestration/departments.toml).
-`orch/system` may only change orchestrator-owned registers. Governance paths may never change on agent branches."""
+Branch `dept/<department>/<task>` may only change paths that department owns (<cfg>/departments.toml).
+`orch/system` may only change orchestrator-owned registers. Governance paths may never change on agent branches.
+The layout is read from policy.toml: .ai-org/config/policy.toml (split layout: product in app/, orchestration history
+in .ai-org/) or orchestration/policy.toml (legacy layout: everything at the repo root)."""
 import os, re, subprocess, sys, tomllib
 
-PROTECTED = ["orchestration/**", ".github/CODEOWNERS", ".github/workflows/orch-*.yml", ".github/scripts/**",
-             "vision-board/**", "tasks/**", ".orch/**", "departments/*/HISTORY.md", "departments/*/BOARD.md",
-             "departments/*/LESSONS.md", "shared/knowledge-base/MEMORY.md", "quality/defects/**", "quality/traceability.md"]
-SYSTEM = ["tasks/**", "vision-board/**", "quality/defects/**", "quality/traceability.md",
-          "departments/*/HISTORY.md", "departments/*/BOARD.md", "departments/*/LESSONS.md",
-          "shared/knowledge-base/MEMORY.md", "orchestration/departments.toml"]
+TASK_FOLDERS = ["backlog", "assigned", "in-progress", "blocked", "review", "rejected", "completed"]
+QUALITY = ["test-plans", "test-cases", "automated-tests", "test-reports", "defects", "release-gates"]
+SHARED = ["requirements", "contracts", "specifications", "approved-decisions", "knowledge-base", "interfaces"]
+
+
+def layout():
+    """(policy, tokens) — mirrors orchestrator/core/layout.py (this script runs in CI without the orchestrator)."""
+    path = ".ai-org/config/policy.toml" if os.path.exists(".ai-org/config/policy.toml") else "orchestration/policy.toml"
+    policy = tomllib.load(open(path, "rb"))
+    proj = policy["project"]
+    org_root = str(proj.get("org_root", "")).strip("/")
+    org = f"{org_root}/" if org_root else ""
+    return policy, {"src": str(proj.get("source_root", "project-source")).strip("/"), "org": org,
+                    "spec": f"{org}spec/" if org_root else "", "cfg": f"{org}config/" if org_root else "orchestration/"}
+
+
+def expand(g, t):
+    for k, v in t.items():
+        g = g.replace("{" + k + "}", v)
+    return g
+
+
+def governance(t):
+    o, cfg = t["org"], t["cfg"]
+    system = [f"{o}tasks/**", f"{o}vision-board/**", f"{o}quality/defects/**", f"{o}quality/traceability.md",
+              f"{o}departments/*/HISTORY.md", f"{o}departments/*/BOARD.md", f"{o}departments/*/LESSONS.md",
+              f"{o}shared/knowledge-base/MEMORY.md", f"{cfg}departments.toml"]
+    protected = [f"{cfg}**", ".github/CODEOWNERS", ".github/workflows/orch-*.yml", ".github/scripts/**",
+                 f"{o}vision-board/**", f"{o}tasks/**", ".orch/**", f"{o}departments/*/HISTORY.md",
+                 f"{o}departments/*/BOARD.md", f"{o}departments/*/LESSONS.md", f"{o}shared/knowledge-base/MEMORY.md",
+                 f"{o}quality/defects/**", f"{o}quality/traceability.md"]
+    if o:   # split layout: folder READMEs are human/orchestrator-owned
+        dirs = ([t["src"], o.rstrip("/"), f"{o}spec", f"{o}departments", f"{o}vision-board", f"{o}quality", f"{o}reviews",
+                 f"{o}shared", f"{o}integration", f"{o}monitoring"] + [f"{o}quality/{q}" for q in QUALITY]
+                + [f"{o}shared/{s}" for s in SHARED])
+        protected += [f"{d}/README.md" for d in dirs]
+    return protected, system
 
 
 def rx(glob):
@@ -34,25 +67,25 @@ def main():
     subprocess.run(["git", "fetch", "-q", "origin", base], check=False)
     diff = subprocess.run(["git", "diff", "--name-only", f"origin/{base}...HEAD"], capture_output=True, text=True)
     files = [f for f in diff.stdout.splitlines() if f]
-    policy = tomllib.load(open("orchestration/policy.toml", "rb"))
-    src = policy["project"]["source_root"]
-    depts = {d["id"]: d for d in tomllib.load(open("orchestration/departments.toml", "rb"))["department"]}
+    policy, tok = layout()
+    PROTECTED, SYSTEM = governance(tok)
+    depts = {d["id"]: d for d in tomllib.load(open(tok["cfg"] + "departments.toml", "rb"))["department"]}
     bad = []
     m = re.match(r"^dept/([^/]+)/", branch)
     if m:
         d = depts.get(m.group(1))
         if not d:
             print(f"unknown department in branch {branch}"); return 1
-        write = [g.replace("{src}", src) for g in d.get("write", [])]
-        excl = [g.replace("{src}", src) for g in d.get("exclude", [])]
+        write = [expand(g, tok) for g in d.get("write", [])]
+        excl = [expand(g, tok) for g in d.get("exclude", [])]
         gate_paths = []
         for other in depts.values():
             if other.get("gate_role"):
-                gate_paths += [g.replace("{src}", src) for g in other.get("write", [])]
-        gate_paths += [g.replace("{src}", src) for g in depts.get("merger-integration", {}).get("write", [])]
+                gate_paths += [expand(g, tok) for g in other.get("write", [])]
+        gate_paths += [expand(g, tok) for g in depts.get("merger-integration", {}).get("write", [])]
         for f in files:
             own = match(f, write) and not match(f, excl) and not match(f, PROTECTED)
-            if not own and not match(f, gate_paths):
+            if match(f, PROTECTED) or (not own and not match(f, gate_paths)):
                 bad.append(f)
     elif branch == "orch/system":
         bad = [f for f in files if not match(f, SYSTEM)]

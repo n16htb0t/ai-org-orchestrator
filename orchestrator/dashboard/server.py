@@ -215,7 +215,8 @@ def department(orch, did: str) -> dict | None:
     cost = orch.store.q("SELECT COALESCE(SUM(cost_usd),0) c, COALESCE(SUM(input_tokens+output_tokens+cache_read+cache_write),0) t, "
                         "COUNT(*) n FROM usage WHERE department=?", (did,))[0]
     return {"tree": tree, "tasks": tasks, "cost": cost,
-            "history": git_show(orch, f"departments/{did}/HISTORY.md"), "board": git_show(orch, f"departments/{did}/BOARD.md"),
+            "history": git_show(orch, orch.layout.org(f"departments/{did}/HISTORY.md")),
+            "board": git_show(orch, orch.layout.org(f"departments/{did}/BOARD.md")),
             "proposals": orch.store.q("SELECT * FROM proposals WHERE department=? ORDER BY ts DESC", (did,)),
             "inbox": orch.store.q("SELECT * FROM messages WHERE to_dept=? ORDER BY ts DESC LIMIT 50", (did,)),
             "defects": orch.store.q("SELECT * FROM defects WHERE department=? ORDER BY ts DESC", (did,))}
@@ -225,7 +226,8 @@ def context_stats(orch) -> dict:
     by = orch.store.q("SELECT purpose, COUNT(*) n, AVG(prompt_chars) avg_prompt, AVG(context_docs) docs, "
                       "SUM(input_tokens) inp, SUM(cache_read) cr, SUM(cache_write) cw, SUM(output_tokens) outp "
                       "FROM usage GROUP BY purpose")
-    corpus = sum(p.stat().st_size for g in ("PROJECT_*.md", "shared/**/*", "departments/**/*.md")
+    L = orch.layout
+    corpus = sum(p.stat().st_size for g in (L.spec("PROJECT_*.md"), L.org("shared/**/*"), L.org("departments/**/*.md"))
                  for p in orch.repo.glob(g) if p.is_file())
     cached = orch.store.q("SELECT COUNT(*) n FROM kv WHERE key LIKE 'ctx:%'")[0]["n"]
     tot = orch.store.q("SELECT COALESCE(SUM(input_tokens),0) i, COALESCE(SUM(cache_read),0) r, COALESCE(SUM(cache_write),0) w, "
@@ -274,18 +276,29 @@ def _tree(orch) -> dict[str, int]:
     return files
 
 
-def _is_showcase_doc(path: str) -> bool:
+def _org_rel(path: str, layout) -> str | None:
+    """Path relative to the org root (None when outside it, e.g. the product under app/)."""
+    return path[len(layout.org_prefix):] if path.startswith(layout.org_prefix) else None
+
+
+def _is_showcase_doc(path: str, layout) -> bool:
     if not path.endswith(".md"):
+        return False
+    if path.startswith(layout.spec_prefix) and "/" not in path[len(layout.spec_prefix):]:
+        return path[len(layout.spec_prefix):].startswith("PROJECT_")
+    path = _org_rel(path, layout)
+    if path is None:
         return False
     parts = path.split("/")
     if len(parts) == 1:
-        return path.startswith("PROJECT_")
+        return False
     if parts[0] == "departments":
         return not (len(parts) == 3 and parts[2] in SYSTEM_DOCS)
     return path.startswith("shared/knowledge-base/")
 
 
-def _doc_department(path: str) -> str:
+def _doc_department(path: str, layout) -> str:
+    path = _org_rel(path, layout) or ""
     parts = path.split("/")
     if parts[0] == "departments" and len(parts) > 2:
         return parts[1]
@@ -340,9 +353,9 @@ def showcase(orch) -> dict:
                       "files_total": len(files), "has_diff": bool(t.result.get("work_sha")),
                       "category": _category(t.department, t.agent, files, src)})
     for path, size in sorted(tree.items()):
-        if path in claimed or not _is_showcase_doc(path):
+        if path in claimed or not _is_showcase_doc(path, orch.layout):
             continue
-        dept = _doc_department(path)
+        dept = _doc_department(path, orch.layout)
         items.append({"id": f"doc:{path}", "kind": "doc", "task_id": None, "title": _doc_title(path), "department": dept,
                       "department_name": depts[dept].name if dept in depts else dept, "agent": None, "agent_display": None,
                       "ts": None, "summary": "", "docs": [{"path": path, "size": size}], "code_files": 0, "files_total": 1,

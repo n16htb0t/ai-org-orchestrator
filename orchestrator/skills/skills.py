@@ -1,6 +1,7 @@
 """User-provided skills (Claude-Code-compatible SKILL.md files) assigned to departments or agents.
 
-Layout in the org repo:   orchestration/skills/<name>/SKILL.md   (or orchestration/skills/<name>.md)
+Layout in the org repo:   <cfg>/skills/<name>/SKILL.md   (or <cfg>/skills/<name>.md); <cfg> = .ai-org/config/
+                          (legacy: orchestration/)
 Front matter:             ---\nname: fastapi-patterns\ndescription: when to use it\n---\n<instructions>
 Assignment:               departments.toml  -> department `skills = [...]` or specialist `skills = [...]`
                           policy.toml [skills] global = [...]
@@ -41,7 +42,8 @@ def parse(path: Path, root: Path) -> Skill | None:
 class Skills:
     def __init__(self, repo: Path, policy: dict, registry):
         self.repo = repo
-        self.dir = repo / "orchestration" / "skills"
+        from ..core.layout import Layout
+        self.dir = repo / Layout.from_policy(policy).cfg("skills")
         self.global_ = policy.get("skills", {}).get("global", [])
         self.registry = registry
 

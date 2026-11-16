@@ -66,8 +66,11 @@ class Registry:
                 self.agents[a.id] = a
 
     @classmethod
-    def load(cls, path: str | Path | None = None, src: str = "project-source",
-             names: dict[str, str] | None = None) -> "Registry":
+    def load(cls, path: str | Path | None = None, src: str | None = None,
+             names: dict[str, str] | None = None, layout=None) -> "Registry":
+        """Globs may use {src} {org} {spec} {cfg} (see core/layout.py). `src` alone = legacy layout tokens."""
+        from ..core.layout import Layout
+        layout = layout or (Layout.legacy(src) if src else Layout())
         path = Path(path) if path else PKG_CONFIG / "departments.toml"
         data = tomllib.loads(path.read_text())
         depts = []
@@ -84,7 +87,7 @@ class Registry:
                              skills=tuple(raw["lead"].get("skills", [])))
                 specs = [Agent(s["id"], s["title"], did, "specialist", s.get("focus", ""), skills=tuple(s.get("skills", [])))
                          for s in raw.get("specialists", [])]
-                expand = lambda globs: [g.replace("{src}", src) for g in globs]  # noqa: E731
+                expand = lambda globs: [layout.expand(g) for g in globs]  # noqa: E731
                 depts.append(Department(
                     id=did, name=raw["name"], lead=lead, specialists=specs,
                     write=expand(raw.get("write", [])), exclude=expand(raw.get("exclude", [])),

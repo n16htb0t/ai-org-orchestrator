@@ -74,7 +74,7 @@ def _org(tmp_path):
 
 def test_scaffold_copies_skills_and_keeps_existing(tmp_path):
     repo, plan, _ = _org(tmp_path)
-    sk = repo / "orchestration" / "skills"
+    sk = repo / ".ai-org" / "config" / "skills"
     for p in SKILL_FILES:
         assert (sk / p.parent.name / "SKILL.md").read_text() == p.read_text()
     assert (sk / "THIRD_PARTY_NOTICES.md").exists()
@@ -88,12 +88,12 @@ def test_scaffold_copies_skills_and_keeps_existing(tmp_path):
 
 def test_backend_agent_sees_tdd_in_skill_index(tmp_path):
     repo, _, _ = _org(tmp_path)
-    reg = Registry.load(repo / "orchestration" / "departments.toml")
-    policy = tomllib.loads((repo / "orchestration" / "policy.toml").read_text())
+    reg = Registry.load(repo / ".ai-org" / "config" / "departments.toml")
+    policy = tomllib.loads((repo / ".ai-org" / "config" / "policy.toml").read_text())
     dept = reg.departments["backend"]
     text = Skills(repo, policy, reg).render(dept.specialists[0], dept)
     assert "test-driven-development" in text
-    assert "orchestration/skills/test-driven-development/SKILL.md" in text
+    assert ".ai-org/config/skills/test-driven-development/SKILL.md" in text
     assert "ponytail" in text
     # the index must fit the per-prompt skills budget (prompts.system_prompt truncates at 1500 chars)
     for d in reg.departments.values():

@@ -2,14 +2,14 @@ from orchestrator.registry.registry import Registry
 
 from conftest import done, show, write
 
-BE = "project-source/backend/app/service.py"
+BE = "app/backend/app/service.py"
 
 
 def test_names_persist_when_departments_are_added(org):
     o, mock = org
     from orchestrator.core.engine import Orchestrator
     before = {a.id: a.name for a in o.registry.agents.values()}
-    cfg = o.repo / "orchestration" / "departments.toml"
+    cfg = o.repo / ".ai-org" / "config" / "departments.toml"
     cfg.write_text(cfg.read_text() + '\n[[department]]\nid="aaa-new"\nname="New"\nlead={id="aaa-lead",title="L"}\n'
                    'specialists=[{id="aaa-1",title="S"}]\nwrite=["new/**"]\n')
     o2 = Orchestrator(o.repo, provider=mock, policy=o.policy)
@@ -71,7 +71,7 @@ def test_human_review_level_routes_tasks_to_human_with_feedback(org):
 def test_milestone_signoff_and_change_request_replans(org):
     o, mock = org
     o.store.request_approval("vision", "PROJECT_VISION.md"); o.store.x("UPDATE approvals SET status='approved' WHERE kind='vision'")
-    mock.on(lambda c: c.purpose == "work", lambda c: (write(c, f"project-source/backend/app/{c.task_id}.py"), done())[1])
+    mock.on(lambda c: c.purpose == "work", lambda c: (write(c, f"app/backend/app/{c.task_id}.py"), done())[1])
     o.create_task(title="A", department="backend", milestone="M1", acceptance=["a"])
     o.run(milestone="M1")
     ap = o.store.q("SELECT * FROM approvals WHERE kind='milestone' AND subject='M1' AND status='pending'")
@@ -92,8 +92,8 @@ def test_scout_department_produces_proposals_with_readonly_gh(org):
     o, mock = org
 
     def scout(c):
-        write(c, "shared/knowledge-base/competitors/LANDSCAPE.md", "| name | url |\n")
-        write(c, "shared/knowledge-base/competitors/GAPS.md", "# gaps\n")
+        write(c, ".ai-org/shared/knowledge-base/competitors/LANDSCAPE.md", "| name | url |\n")
+        write(c, ".ai-org/shared/knowledge-base/competitors/GAPS.md", "# gaps\n")
         r = done("scanned 10 projects")
         r["proposals"] = [{"title": "Competitor gap: saved searches", "problem": "p", "recommendation": "r",
                            "evidence": "https://github.com/x/y"},

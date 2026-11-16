@@ -38,20 +38,20 @@ def test_eval_harness_scores_hidden_tests(tmp_path):
 
     def discovery(c):
         for f in ("VISION", "REQUIREMENTS", "SCOPE", "ROADMAP", "ARCHITECTURE", "STATUS", "RISKS", "SUCCESS_CRITERIA"):
-            write(c, f"PROJECT_{f}.md", f"# {f}\nM1\n")
+            write(c, f".ai-org/spec/PROJECT_{f}.md", f"# {f}\nM1\n")
         return done("spec")
     mock.on(lambda c: c.purpose == "work" and c.department == "product", discovery)
     mock.on(lambda c: c.purpose == "plan", lambda c: {"summary": "p", "milestones": [{"id": "M1", "title": "core", "tasks": [
         {"ref": "a", "title": "wordfreq core and CLI", "description": "d", "department": "backend", "acceptance": ["x"],
-         "risk": "low", "complexity": 2, "paths": ["project-source/wordfreq"]}]}]})
+         "risk": "low", "complexity": 2, "paths": ["app/wordfreq"]}]}]})
 
     def build(c):
-        write(c, "project-source/wordfreq/wordfreq/__init__.py", "")
-        write(c, "project-source/wordfreq/wordfreq/core.py", CORE)
-        write(c, "project-source/wordfreq/wordfreq/__main__.py", MAIN)
+        write(c, "app/wordfreq/wordfreq/__init__.py", "")
+        write(c, "app/wordfreq/wordfreq/core.py", CORE)
+        write(c, "app/wordfreq/wordfreq/__main__.py", MAIN)
         return done("built")
     mock.on(lambda c: c.purpose == "work" and c.department == "backend", build)
-    # project-source/wordfreq/** is claimed by no department -> backend writes it as default code owner
+    # app/wordfreq/** is claimed by no department -> backend writes it as default code owner
     rec = run_suite("wordfreq", provider=mock, max_usd=50.0, results_file=tmp_path / "r.jsonl",
                     policy_overrides={"routing": {"provider": "mock", "tiers": {"mock": {"cheap": "m", "standard": "m",
                                                                                          "strong": "m"}}},

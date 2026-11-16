@@ -62,12 +62,13 @@ class Memory:
         rows = self.o.store.q("SELECT * FROM memory WHERE active=1 ORDER BY ts")
         out: dict[str, str] = {}
         glob_rows = [r for r in rows if not r["department"]]
-        out["shared/knowledge-base/MEMORY.md"] = ("# Project memory\n\nShared facts and owner guidance. Maintained by the "
+        org = self.o.layout.org
+        out[org("shared/knowledge-base/MEMORY.md")] = ("# Project memory\n\nShared facts and owner guidance. Maintained by the "
                                                   "orchestrator.\n\n" + "\n".join(f"- [{r['source']}] {r['text']}" for r in glob_rows) + "\n")
         for d in self.o.registry.departments:
             dr = [r for r in rows if r["department"] == d]
             if dr:
-                out[f"departments/{d}/LESSONS.md"] = (f"# Lessons — {self.o.registry.dept(d).name}\n\nInjected into this "
+                out[org(f"departments/{d}/LESSONS.md")] = (f"# Lessons — {self.o.registry.dept(d).name}\n\nInjected into this "
                                                        "department's prompts when relevant.\n\n" +
                                                        "\n".join(f"- [{r['source']}/{r['kind']}] {r['text']} (used {r['uses']}x)" for r in dr) + "\n")
         return out

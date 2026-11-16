@@ -1,4 +1,6 @@
 import subprocess
+
+import pytest
 import tomllib
 from pathlib import Path
 
@@ -72,27 +74,35 @@ def test_routing():
     assert r.assess_complexity("Design auth architecture", "x" * 1300, ["a"] * 6) >= 4
 
 
-def test_ci_ownership_script(tmp_path):
+@pytest.mark.parametrize("layout,src,org", [("split", "app", ".ai-org/"), ("legacy", "project-source", "")])
+def test_ci_ownership_script(tmp_path, layout, src, org):
     """The CI check enforces ownership independently of the orchestrator."""
     from orchestrator.scaffold.scaffold import scaffold
     plan = tmp_path / "PLAN.md"; plan.write_text("# P\n")
     repo = tmp_path / "r"
-    scaffold(repo, plan, "P")
+    scaffold(repo, plan, "P", layout=layout)
     g = lambda *a: subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", *a], cwd=repo, check=True, capture_output=True)
     g("init", "-q", "-b", "integration"); g("add", "-A"); g("commit", "-qm", "init")
     g("update-ref", "refs/remotes/origin/integration", "HEAD")
     g("checkout", "-qb", "dept/backend/T-1")
-    (repo / "project-source/backend").mkdir(parents=True, exist_ok=True)
-    (repo / "project-source/backend/ok.py").write_text("x=1\n")
+    (repo / f"{src}/backend").mkdir(parents=True, exist_ok=True)
+    (repo / f"{src}/backend/ok.py").write_text("x=1\n")
     g("add", "-A"); g("commit", "-qm", "ok")
     env = {"GITHUB_HEAD_REF": "dept/backend/T-1", "GITHUB_BASE_REF": "integration", "PATH": "/usr/bin:/bin"}
     run = lambda: subprocess.run(["python3", ".github/scripts/ownership_check.py"], cwd=repo, env=env, capture_output=True, text=True)
     assert run().returncode == 0
-    (repo / "project-source/frontend").mkdir(parents=True, exist_ok=True)
-    (repo / "project-source/frontend/bad.ts").write_text("x\n")
+    (repo / f"{src}/frontend").mkdir(parents=True, exist_ok=True)
+    (repo / f"{src}/frontend/bad.ts").write_text("x\n")
     g("add", "-A"); g("commit", "-qm", "bad")
     r = run()
     assert r.returncode == 1 and "bad.ts" in r.stdout
+    if org:   # split layout: folder READMEs are governance, a department may not edit them
+        g("checkout", "-qb", "dept/qa/T-2", "integration")
+        (repo / f"{org}quality/README.md").write_text("hacked\n")
+        g("add", "-A"); g("commit", "-qm", "readme")
+        env["GITHUB_HEAD_REF"] = "dept/qa/T-2"
+        r = run()
+        assert r.returncode == 1 and "quality/README.md" in r.stdout
 
 
 def test_default_code_owner_for_unclaimed_source_paths():

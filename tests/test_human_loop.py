@@ -6,7 +6,7 @@ from orchestrator.core.models import AgentResult
 
 from conftest import done, show, write
 
-BE = "project-source/backend/app/service.py"
+BE = "app/backend/app/service.py"
 
 
 def add(o, **kw):
@@ -16,7 +16,7 @@ def add(o, **kw):
 
 
 def work_ok(mock, path=BE):
-    mock.on(lambda c: c.purpose == "work", lambda c: (write(c, path if path else f"project-source/backend/app/{c.task_id}.py"), done())[1])
+    mock.on(lambda c: c.purpose == "work", lambda c: (write(c, path if path else f"app/backend/app/{c.task_id}.py"), done())[1])
 
 
 def test_quota_limit_pauses_org_without_burning_attempts(org):
@@ -121,8 +121,8 @@ def test_memory_learns_from_rejections_and_agent_learnings(org):
     o.run()
     last = [c for c in mock.calls if c.purpose == "work"][-1]
     assert "Team memory" in last.prompt and "input validation" in last.prompt
-    assert "pydantic-settings" in show(o, "integration", "shared/knowledge-base/MEMORY.md")
-    assert "input validation" in show(o, "integration", "departments/backend/LESSONS.md")
+    assert "pydantic-settings" in show(o, "integration", ".ai-org/shared/knowledge-base/MEMORY.md")
+    assert "input validation" in show(o, "integration", ".ai-org/departments/backend/LESSONS.md")
 
 
 def test_merge_conflict_resolved_in_place_without_redoing_work(org):
@@ -130,17 +130,17 @@ def test_merge_conflict_resolved_in_place_without_redoing_work(org):
     o.ex["max_parallel"] = 1
     a = add(o, title="A", result={"paths": ["x"]})
     b = add(o, title="B", result={"paths": ["y"]})
-    mock.on(lambda c: c.purpose == "work", lambda c: (write(c, "project-source/backend/app/shared.py", f"owner={c.task_id}\n"), done())[1])
+    mock.on(lambda c: c.purpose == "work", lambda c: (write(c, "app/backend/app/shared.py", f"owner={c.task_id}\n"), done())[1])
     # run A fully; prepare B's branch from the old integration so it conflicts later
     tb = o.store.get_task(b.id); tb.branch = f"dept/backend/{b.id}"; o.store.save_task(tb)
     wt_b = o.git.worktree(b.id, tb.branch)
     o.run_task(a.id)
-    (wt_b / "project-source/backend/app").mkdir(parents=True, exist_ok=True)
-    (wt_b / "project-source/backend/app/shared.py").write_text(f"owner={b.id}\n")
+    (wt_b / "app/backend/app").mkdir(parents=True, exist_ok=True)
+    (wt_b / "app/backend/app/shared.py").write_text(f"owner={b.id}\n")
     resolved = {}
 
     def resolve(c):
-        (c.cwd / "project-source/backend/app/shared.py").write_text(f"owner={a.id}+{b.id}\n")
+        (c.cwd / "app/backend/app/shared.py").write_text(f"owner={a.id}+{b.id}\n")
         resolved["yes"] = True
         return {"status": "resolved", "summary": "kept both"}
     mock.on(lambda c: c.purpose == "resolve_conflict", resolve)
@@ -151,14 +151,14 @@ def test_merge_conflict_resolved_in_place_without_redoing_work(org):
     o.run()
     assert resolved and o.store.get_task(b.id).status == "completed"
     assert len([c for c in mock.calls if c.purpose == "work"]) == works_before     # B's work not redone
-    assert show(o, "integration", "project-source/backend/app/shared.py") == f"owner={a.id}+{b.id}"
+    assert show(o, "integration", "app/backend/app/shared.py") == f"owner={a.id}+{b.id}"
 
 
 def test_path_overlap_scheduling():
     from orchestrator.core.engine import Orchestrator
     ov = Orchestrator._paths_overlap
-    assert ov(["project-source/backend/app/models"], ["project-source/backend/app/models/post.py"])
-    assert not ov(["project-source/backend/app/api"], ["project-source/backend/app/models"])
+    assert ov(["app/backend/app/models"], ["app/backend/app/models/post.py"])
+    assert not ov(["app/backend/app/api"], ["app/backend/app/models"])
     assert not ov(["src/a"], ["src/ab"])
 
 
@@ -199,14 +199,14 @@ def test_lead_can_hire_specialist_and_it_persists(org):
     mock.on(lambda c: c.purpose == "decompose", lambda c: {"summary": "s", "hire": [
         {"id": "telethon-specialist", "title": "Telethon Collector Specialist", "focus": "Telegram MTProto collection"}],
         "subtasks": [{"ref": "a", "title": "Telegram collector", "description": "d", "agent": "telethon-specialist",
-                      "acceptance": ["x"], "paths": ["project-source/backend/app/collectors/telegram.py"]},
+                      "acceptance": ["x"], "paths": ["app/backend/app/collectors/telegram.py"]},
                      {"ref": "b", "title": "Collector tests", "description": "d", "agent": "backend-testing",
-                      "acceptance": ["y"], "paths": ["project-source/backend/tests/collectors"]}]})
+                      "acceptance": ["y"], "paths": ["app/backend/tests/collectors"]}]})
     work_ok(mock, path=None)
     p = add(o, title="Telegram collection", complexity=4)
     o.run()
     assert "telethon-specialist" in o.registry.agents and o.registry.agents["telethon-specialist"].name
-    assert "telethon-specialist" in (o.repo / "orchestration/departments.toml").read_text()
+    assert "telethon-specialist" in (o.repo / ".ai-org/config/departments.toml").read_text()
     kids = o.store.get_task(p.id).result["children"]
     assert o.store.get_task(kids[0]).agent == "telethon-specialist"
 
@@ -219,12 +219,12 @@ def test_org_design_disable_and_add(org):
                                              "focus": "asyncpraw"}],
                         "add_departments": [{"id": "threat-intel", "name": "Threat Intelligence", "lead_title": "TI Lead",
                                              "specialists": [{"id": "cve-analyst", "title": "CVE Analyst"}],
-                                             "write": ["project-source/backend/app/threatintel/**"], "reason": "M11"}]})
+                                             "write": ["app/backend/app/threatintel/**"], "reason": "M11"}]})
     from orchestrator.registry.registry import Registry
-    r = Registry.load(o.repo / "orchestration/departments.toml")
+    r = Registry.load(o.repo / ".ai-org/config/departments.toml")
     assert "ux-design" not in r.departments and "qa" in r.departments          # protected department kept
     assert "reddit-specialist" in r.agents and "threat-intel" in r.departments
-    assert "threat-intel" in show(o, "integration", "orchestration/departments.toml")
+    assert "threat-intel" in show(o, "integration", ".ai-org/config/departments.toml")
 
 
 def test_skills_listed_for_assigned_agents(org, tmp_path):
@@ -238,7 +238,7 @@ def test_skills_listed_for_assigned_agents(org, tmp_path):
     o.run()
     call = next(c for c in mock.calls if c.purpose == "work")
     assert "fastapi-patterns: FastAPI conventions" in call.system_prompt
-    assert "orchestration/skills/fastapi-patterns/SKILL.md" in call.system_prompt
+    assert ".ai-org/config/skills/fastapi-patterns/SKILL.md" in call.system_prompt
 
 
 def test_watchdog_pauses_on_spend_spike_and_flags_slow_runs(org):

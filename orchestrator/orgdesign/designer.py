@@ -1,7 +1,7 @@
 """Per-project organization design. After discovery, an Org Designer agent reads the project spec and proposes how
 to staff THIS project: switch off departments it doesn't need, add specialists (or whole departments) it does, and
 suggest skills. The proposal is a governance change, so it waits for the human; on approval the project's
-orchestration/departments.toml is rewritten and committed (main + integration)."""
+<cfg>/departments.toml (.ai-org/config/, legacy orchestration/) is rewritten and committed (main + integration)."""
 from __future__ import annotations
 
 import json
@@ -37,15 +37,15 @@ SCHEMA = {"type": "object", "properties": {
     "required": ["summary", "disable", "add_specialists", "add_departments"]}
 
 PROMPT = """You are the Org Designer. Staff this AI organization for THIS project only.
-Read PROJECT_VISION.md, PROJECT_REQUIREMENTS.md, PROJECT_ARCHITECTURE.md and PROJECT_ROADMAP.md.
+Read {spec}PROJECT_VISION.md, {spec}PROJECT_REQUIREMENTS.md, {spec}PROJECT_ARCHITECTURE.md and {spec}PROJECT_ROADMAP.md.
 Current organization (department: specialists):
-{org}
+{roster}
 Rules: fewer agents = fewer tokens and faster delivery. Disable departments the project clearly does not need
 (never: project-management, product, qa, reviewer, security). Add specialists only for recurring, project-specific
 expertise (e.g. a Telegram/Telethon collector specialist); add a department only for a large area no department
 owns, with write globs under {src}/ that don't overlap existing owners. Ids are kebab-case and unique.
-If the project's code layout (from PROJECT_ARCHITECTURE.md) differs from the departments' write globs, `rescope`
-them so every source folder has exactly one owning department (globs under {src}/; keep departments/<id>/** entries).
+If the project's code layout (from {spec}PROJECT_ARCHITECTURE.md) differs from the departments' write globs, `rescope`
+them so every source folder has exactly one owning department (globs under {src}/; keep {org}departments/<id>/** entries).
 Suggest skills (reusable instruction packs) the human could install. Do not modify files. Return the structured result."""
 
 
@@ -55,7 +55,8 @@ def _q(v) -> str:
 
 def to_toml(departments: list[dict]) -> str:
     out = ["# Department registry for this project (designed per project; edit freely, then restart `orch`).",
-           "# `{src}` expands to policy.toml project.source_root. Set enabled = false to switch a department off.", ""]
+           "# Tokens: {src} = policy project.source_root, {org} = org_root + '/', {spec} = spec folder, {cfg} = config",
+           "# folder (see orchestrator/core/layout.py). Set enabled = false to switch a department off.", ""]
     for d in departments:
         out.append("[[department]]")
         for k in ("id", "name", "enabled", "gate_role", "tier", "budget_usd", "min_risk"):
@@ -77,7 +78,7 @@ def to_toml(departments: list[dict]) -> str:
 class OrgDesigner:
     def __init__(self, orch: "Orchestrator"):
         self.o = orch
-        self.path = orch.repo / "orchestration" / "departments.toml"
+        self.path = orch.repo / orch.layout.cfg("departments.toml")
 
     def propose(self):
         o = self.o
@@ -91,7 +92,7 @@ class OrgDesigner:
         o.git.run("reset", "-q", "--hard", o.git.int_ref, "--", cwd=wt)
         org = "\n".join(f"- {d.id}: {', '.join(a.id for a in d.specialists)}" for d in o.registry.departments.values())
         res = o.call_agent(holder, pm.lead, pm, "plan",
-                           PROMPT.format(org=org, src=o.policy["project"]["source_root"]), SCHEMA, wt,
+                           o.layout.expand(PROMPT).format(roster=org), SCHEMA, wt,
                            tools=["Read", "Glob", "Grep"])
         o.git.remove_worktree(f"{holder.id}-org")
         if not res.ok:
@@ -117,19 +118,23 @@ class OrgDesigner:
         return " | ".join(x for x in parts if x)[:3000]
 
     def apply(self, proposal: dict | None = None) -> str:
-        """Apply an approved proposal to orchestration/departments.toml (main + integration)."""
+        """Apply an approved proposal to <cfg>/departments.toml (main + integration)."""
         p = proposal or json.loads(self.o.store.kv_get("org_proposal") or "{}")
         depts = tomllib.loads(self.path.read_text())["department"]
         by = {d["id"]: d for d in depts}
         protected = {"project-management", "product", "qa", "reviewer", "security"}
+        L = self.o.layout
+        own = ("departments/", "{org}departments/", L.org("departments/"))
+        banned = tuple(dict.fromkeys((".github", "orchestration", "{cfg}", L.cfg(), "{org}vision-board", L.org("vision-board"),
+                                      "vision-board", "{org}tasks/", L.org("tasks/"), "tasks/")))
         for x in p.get("disable", []):
             if x["department"] in by and x["department"] not in protected:
                 by[x["department"]]["enabled"] = False
         for x in p.get("rescope", []):
             d = by.get(x["department"])
             if d and x.get("write"):
-                keep = [g for g in d.get("write", []) if g.startswith("departments/")]
-                d["write"] = [g for g in x["write"] if not g.startswith((".github", "orchestration", "vision-board", "tasks/"))] + keep
+                keep = [g for g in d.get("write", []) if g.startswith(own)]
+                d["write"] = [g for g in x["write"] if not g.startswith(banned)] + keep
         ids = {a["id"] for d in depts for a in [d["lead"], *d.get("specialists", [])]}
         slug = lambda s: re.sub(r"[^a-z0-9-]+", "-", s.lower()).strip("-")[:40]  # noqa: E731
         for x in p.get("add_specialists", []):
@@ -146,7 +151,7 @@ class OrgDesigner:
             ids.update(s["id"] for s in specs)
             new = {"id": did, "name": x["name"], "tier": x.get("tier", "standard"), "budget_usd": 20, "min_risk": "medium",
                    "lead": {"id": f"{did}-lead", "title": x["lead_title"]}, "specialists": specs,
-                   "write": [g for g in x.get("write", []) if not g.startswith((".github", "orchestration"))] + [f"departments/{did}/**"],
+                   "write": [g for g in x.get("write", []) if not g.startswith(banned)] + [f"{{org}}departments/{did}/**"],
                    "tools": ["Read", "Write", "Edit", "Glob", "Grep", "Bash"]}
             depts.append(new)
             by[did] = new
@@ -157,6 +162,6 @@ class OrgDesigner:
         self.o.git.run("add", str(self.path.relative_to(self.o.repo)))
         if self.o.git.run("diff", "--cached", "--name-only"):
             self.o.git.run("commit", "-q", "-m", msg)
-        self.o.git.commit_system_files({"orchestration/departments.toml": text}, msg)
+        self.o.git.commit_system_files({L.cfg("departments.toml"): text}, msg)
         self.o.store.event("org_design_applied", None, "human", summary=self.describe(p)[:500])
         return text

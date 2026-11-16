@@ -10,7 +10,7 @@ from conftest import done, show, write
 
 def test_dashboard_serves_live_state(org, monkeypatch):
     o, mock = org
-    mock.on(lambda c: c.purpose == "work", lambda c: (write(c, "project-source/backend/app/a.py"), done())[1])
+    mock.on(lambda c: c.purpose == "work", lambda c: (write(c, "app/backend/app/a.py"), done())[1])
     o.create_task(title="A", department="backend", milestone="M1", acceptance=["a"])
     o.run()
     from http.server import ThreadingHTTPServer
@@ -36,13 +36,13 @@ def test_dashboard_serves_live_state(org, monkeypatch):
 
 def test_release_requires_human_and_promotes(org, monkeypatch):
     o, mock = org
-    mock.on(lambda c: c.purpose == "work", lambda c: (write(c, "project-source/backend/app/a.py"), done())[1])
+    mock.on(lambda c: c.purpose == "work", lambda c: (write(c, "app/backend/app/a.py"), done())[1])
     o.create_task(title="A", department="backend", milestone="M1", acceptance=["a"])
     o.run()
     monkeypatch.setattr(cli, "_orch", lambda args: o)
     ns = type("A", (), {"milestone": None, "repo": str(o.repo)})()
     assert cli.cmd_release(ns) == 0
-    assert show(o, "main", "project-source/backend/app/a.py") == ""          # not released yet
+    assert show(o, "main", "app/backend/app/a.py") == ""          # not released yet
     aid = o.store.q("SELECT id FROM approvals WHERE kind='release'")[0]["id"]
     cli.cmd_approve(type("A", (), {"id": aid, "reject": False, "note": "", "repo": str(o.repo)})())
-    assert show(o, "main", "project-source/backend/app/a.py") == "x = 1"
+    assert show(o, "main", "app/backend/app/a.py") == "x = 1"

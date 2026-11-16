@@ -7,7 +7,7 @@ from orchestrator.core.models import AgentResult
 
 from conftest import done, show, write
 
-BE = "project-source/backend/app/service.py"
+BE = "app/backend/app/service.py"
 
 
 def is_work(dept=None):
@@ -33,7 +33,7 @@ def test_end_to_end_gated_integration(org):
     assert gates == [("dept_tests", "SKIPPED"), ("qa", "PASS"), ("review", "APPROVED"), ("security", "APPROVED")] or \
         gates[:3] == [("dept_tests", "SKIPPED"), ("qa", "PASS"), ("review", "APPROVED")]
     assert show(o, "main", BE) == ""                   # main untouched without human release
-    idx = json.loads(show(o, "integration", "tasks/INDEX.json"))
+    idx = json.loads(show(o, "integration", ".ai-org/tasks/INDEX.json"))
     assert any(r["id"] == t.id and r["status"] == "completed" for r in idx)
     m = o.summary()
     assert m["project"]["progress_pct"] == 100 and m["cost"]["calls"] >= 3
@@ -47,8 +47,8 @@ def test_write_outside_workspace_is_reverted_and_returned_to_owner(org):
         calls["n"] += 1
         write(c, BE)
         if calls["n"] == 1:
-            write(c, "project-source/frontend/src/hack.ts", "evil")
-            write(c, "orchestration/policy.toml", "evil")
+            write(c, "app/frontend/src/hack.ts", "evil")
+            write(c, ".ai-org/config/policy.toml", "evil")
         return done()
     mock.on(is_work("backend"), work)
     t = add(o)
@@ -56,8 +56,8 @@ def test_write_outside_workspace_is_reverted_and_returned_to_owner(org):
     t = o.store.get_task(t.id)
     assert t.status == "completed" and t.attempts == 2
     assert any("outside your department" in f for f in t.feedback)
-    assert show(o, "integration", "project-source/frontend/src/hack.ts") == ""
-    assert "evil" not in show(o, "integration", "orchestration/policy.toml")
+    assert show(o, "integration", "app/frontend/src/hack.ts") == ""
+    assert "evil" not in show(o, "integration", ".ai-org/config/policy.toml")
     assert o.store.q("SELECT 1 FROM events WHERE type='permission_violation'")
 
 
@@ -67,14 +67,14 @@ def test_qa_cannot_modify_implementation(org):
 
     def qa(c):
         write(c, BE, "qa_silently_fixed = True\n")
-        write(c, "quality/test-reports/r.md", "report")
+        write(c, ".ai-org/quality/test-reports/r.md", "report")
         return {"decision": "PASS", "summary": "ok", "issues": []}
     mock.on(lambda c: c.purpose == "gate_qa", qa)
     t = add(o)
     o.run()
     assert o.store.get_task(t.id).status == "completed"
     assert show(o, "integration", BE) == "real = True"
-    assert show(o, "integration", "quality/test-reports/r.md") == "report"
+    assert show(o, "integration", ".ai-org/quality/test-reports/r.md") == "report"
 
 
 def test_review_rejection_returns_to_owner_with_feedback(org):
@@ -152,7 +152,7 @@ def test_dependencies_and_parallelism(org):
 
     def work(c):
         order.append(c.task_id)
-        write(c, f"project-source/backend/app/{c.task_id}.py")
+        write(c, f"app/backend/app/{c.task_id}.py")
         return done()
     mock.on(is_work("backend"), work)
     a = add(o, title="A")
@@ -162,7 +162,7 @@ def test_dependencies_and_parallelism(org):
     assert all(o.store.get_task(x.id).status == "completed" for x in (a, b, c))
     assert order.index(c.id) > order.index(a.id) and order.index(c.id) > order.index(b.id)
     # C's branch was cut after A and B integrated, so it sees their files
-    assert show(o, "integration", f"project-source/backend/app/{a.id}.py") == "x = 1"
+    assert show(o, "integration", f"app/backend/app/{a.id}.py") == "x = 1"
 
 
 def test_lead_decomposition_and_consolidation(org):
@@ -171,7 +171,7 @@ def test_lead_decomposition_and_consolidation(org):
         {"ref": "s1", "title": "User model", "description": "d", "agent": "database-engineer", "acceptance": ["a"]},
         {"ref": "s2", "title": "Auth service", "description": "d", "agent": "authn-engineer", "acceptance": ["a"],
          "depends_on": ["s1"]}]})
-    mock.on(is_work("backend"), lambda c: (write(c, f"project-source/backend/app/{c.task_id}.py"), done())[1])
+    mock.on(is_work("backend"), lambda c: (write(c, f"app/backend/app/{c.task_id}.py"), done())[1])
     parent = add(o, title="Authentication system", complexity=4)
     o.run()
     p = o.store.get_task(parent.id)
@@ -194,7 +194,7 @@ def test_blocked_request_creates_dependency_in_other_department(org):
         write(c, BE)
         return done()
     mock.on(is_work("backend"), be)
-    mock.on(is_work("api"), lambda c: (write(c, "shared/contracts/openapi.yaml", "openapi: 3.1.0\n"), done())[1])
+    mock.on(is_work("api"), lambda c: (write(c, ".ai-org/shared/contracts/openapi.yaml", "openapi: 3.1.0\n"), done())[1])
     t = add(o)
     o.run()
     t = o.store.get_task(t.id)
@@ -237,25 +237,25 @@ def test_no_deliverable_is_not_completion(org):
 
 def test_human_gate_for_critical_and_resume(org):
     o, mock = org
-    mock.on(is_work("product"), lambda c: (write(c, "PROJECT_VISION.md", "# Vision\n"), done())[1])
+    mock.on(is_work("product"), lambda c: (write(c, ".ai-org/spec/PROJECT_VISION.md", "# Vision\n"), done())[1])
     t = add(o, department="product", title="Update vision", risk="low")
     o.run()
     t = o.store.get_task(t.id)
     assert t.status == "blocked"
     ap = o.store.q("SELECT * FROM approvals WHERE kind='gate' AND status='pending'")
     assert len(ap) == 1
-    assert show(o, "integration", "PROJECT_VISION.md") == ""
+    assert show(o, "integration", ".ai-org/spec/PROJECT_VISION.md") == ""
     o.store.decide_approval(ap[0]["id"], True, "human:test")
     o.run()
     assert o.store.get_task(t.id).status == "completed"
-    assert show(o, "integration", "PROJECT_VISION.md") == "# Vision"
+    assert show(o, "integration", ".ai-org/spec/PROJECT_VISION.md") == "# Vision"
 
 
 def test_budget_exhaustion_blocks_and_approval_resumes(org):
     o, mock = org
     o.registry.dept("backend").budget_usd = 0.005
     o.ex["max_parallel"] = 1
-    mock.on(is_work("backend"), lambda c: (write(c, f"project-source/backend/app/{c.task_id}.py"), done())[1])
+    mock.on(is_work("backend"), lambda c: (write(c, f"app/backend/app/{c.task_id}.py"), done())[1])
     add(o, title="one", risk="low")
     add(o, title="two", risk="low")
     o.run()
@@ -290,11 +290,11 @@ def test_duplicate_detection(org):
 
 def test_context_is_bounded_and_task_specific(org):
     o, _ = org
-    (o.repo / "PROJECT_REQUIREMENTS.md").write_text("REQ-001 service health endpoint\n" + "filler\n" * 5000)
+    (o.repo / ".ai-org/spec/PROJECT_REQUIREMENTS.md").write_text("REQ-001 service health endpoint\n" + "filler\n" * 5000)
     t = add(o, title="Service health endpoint", description="expose health", feedback=["fix X"])
-    ctx = o.ctx.build(t, o.repo, ["project-source/backend/**"])
+    ctx = o.ctx.build(t, o.repo, ["app/backend/**"])
     assert len(ctx) <= o.policy["context"]["max_context_chars"] + 80
-    assert "PROJECT_REQUIREMENTS.md" in ctx and "fix X" in ctx and "project-source/backend/**" in ctx
+    assert "PROJECT_REQUIREMENTS.md" in ctx and "fix X" in ctx and "app/backend/**" in ctx
 
 
 def test_discovery_then_plan(org):
@@ -302,7 +302,7 @@ def test_discovery_then_plan(org):
 
     def disc(c):
         for f in ("VISION", "REQUIREMENTS", "SCOPE", "ROADMAP", "ARCHITECTURE", "STATUS", "RISKS", "SUCCESS_CRITERIA"):
-            write(c, f"PROJECT_{f}.md", f"# {f}\nM1 M2\n")
+            write(c, f".ai-org/spec/PROJECT_{f}.md", f"# {f}\nM1 M2\n")
         r = done("spec written; milestones M1, M2")
         r["proposals"] = [{"title": "Open question: auto-track?", "problem": "?", "recommendation": "require approval"}]
         return r
@@ -314,7 +314,7 @@ def test_discovery_then_plan(org):
     o.run()
     assert o.store.get_task(t.id).status == "completed"
     assert o.store.approved("vision", "PROJECT_VISION.md")
-    assert "auto-track" in show(o, "integration", "vision-board/OPEN-QUESTIONS.md")
+    assert "auto-track" in show(o, "integration", ".ai-org/vision-board/OPEN-QUESTIONS.md")
     mock.on(lambda c: c.purpose == "plan", lambda c: {"summary": "plan", "milestones": [{"id": "M1", "title": "F", "tasks": [
         {"ref": "a", "title": "API contract", "description": "d", "department": "api", "acceptance": ["x"], "risk": "medium", "complexity": 2},
         {"ref": "b", "title": "Service", "description": "d", "department": "backend", "acceptance": ["x"], "risk": "medium",

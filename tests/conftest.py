@@ -27,6 +27,14 @@ def make_policy():
     return p
 
 
+@pytest.fixture(autouse=True)
+def orch_home(tmp_path, monkeypatch):
+    """Local state (~/.orch/projects/...) goes to a temp dir: tests never touch the real ~/.orch."""
+    home = tmp_path / "orch-home"
+    monkeypatch.setenv("ORCH_HOME", str(home))
+    return home
+
+
 @pytest.fixture
 def org(tmp_path):
     plan = tmp_path / "PLAN.md"

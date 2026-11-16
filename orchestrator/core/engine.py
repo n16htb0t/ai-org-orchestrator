@@ -31,13 +31,14 @@ from ..skills.skills import Skills
 from ..gitops.sync import GitHubSync
 from ..orgdesign.designer import OrgDesigner
 from ..workflow.watchdog import Watchdog
+from .layout import Layout, load_policy as _load_policy, state_dir
 
 PKG = Path(__file__).resolve().parent.parent
 
 
 def load_policy(repo: Path) -> dict:
-    p = repo / "orchestration" / "policy.toml"
-    return tomllib.loads((p if p.exists() else PKG / "config" / "policy.toml").read_text())
+    """.ai-org/config/policy.toml, then orchestration/policy.toml (legacy), then the packaged default."""
+    return _load_policy(repo)
 
 
 def norm(s: str) -> str:
@@ -49,16 +50,18 @@ class Orchestrator:
         self.repo = Path(repo).resolve()
         self.policy = policy or load_policy(self.repo)
         proj = self.policy["project"]
-        reg_path = self.repo / "orchestration" / "departments.toml"
-        self.store = Store(self.repo / ".orch" / "state.db")
+        self.layout = Layout.from_policy(self.policy)
+        self.state_dir = state_dir(self.repo)
+        reg_path = self.repo / self.layout.cfg("departments.toml")
+        self.store = Store(self.state_dir / "state.db")
         # Names are assigned once and persisted, so adding departments never renames existing agents.
         known = json.loads(self.store.kv_get("agent_names") or "{}")
-        self.registry = Registry.load(reg_path if reg_path.exists() else None, src=proj["source_root"], names=known)
+        self.registry = Registry.load(reg_path if reg_path.exists() else None, names=known, layout=self.layout)
         names = {a.id: a.name for a in self.registry.agents.values()}
         if names != known:
             self.store.kv_set("agent_names", json.dumps({**known, **names}))
-        self.git = Git(self.repo, proj["main_branch"], proj["integration_branch"])
-        self.perm = PermissionManager(self.registry, proj["source_root"], proj.get("default_code_owner", "backend")
+        self.git = Git(self.repo, proj["main_branch"], proj["integration_branch"], wt_root=self.state_dir / "worktrees")
+        self.perm = PermissionManager(self.registry, self.layout, proj.get("default_code_owner", "backend")
                                       if proj.get("default_code_owner", "backend") in self.registry.departments else None)
         self.router = ModelRouter(self.policy)
         self.ctx = ContextBuilder(self.store, self.policy)
@@ -192,7 +195,7 @@ class Orchestrator:
     def _call(self, task: Task, agent: Agent, dept: Department, purpose: str, prompt: str, schema: dict,
               cwd: Path, tools: list[str] | None, route) -> AgentResult:
         n = len(self.store.q("SELECT 1 FROM runs WHERE task_id=?", (task.id,))) + 1
-        log_path = self.repo / ".orch" / "logs" / task.id / f"{n:02d}-{purpose}-{agent.id}.jsonl"
+        log_path = self.state_dir / "logs" / task.id / f"{n:02d}-{purpose}-{agent.id}.jsonl"
         call = AgentCall(agent_id=agent.id, department=dept.id,
                          system_prompt=prompts.system_prompt(
                              agent, dept, self.project_name, [d["text"] for d in self.store.directives()],
@@ -609,9 +612,10 @@ class Orchestrator:
             return
         if task.kind == "scout":
             existing = "; ".join(p["title"] for p in self.store.q("SELECT title FROM proposals ORDER BY ts DESC LIMIT 60")) or "none"
-            tail = prompts.SCOUT_TAIL.format(max_props=self.policy.get("scout", {}).get("max_proposals", 8), existing=existing)
+            tail = prompts.render(prompts.SCOUT_TAIL, self.layout,
+                                  max_props=self.policy.get("scout", {}).get("max_proposals", 8), existing=existing)
         else:
-            tail = prompts.DISCOVERY_TAIL if task.kind == "discovery" else prompts.WORK_TAIL
+            tail = prompts.render(prompts.DISCOVERY_TAIL if task.kind == "discovery" else prompts.WORK_TAIL, self.layout)
         prompt = self.ctx.build(task, wt, d.write) + self.human_context(task) + "\n" + tail
         res = self.call_agent(task, agent, d, "work", prompt, schemas.WORK, wt)
         if not res.ok:
@@ -730,7 +734,7 @@ class Orchestrator:
                 return
             cmd = self.policy.get("integration", {}).get("command")
             if cmd:
-                cmd = cmd.replace("{src}", self.policy["project"]["source_root"])
+                cmd = self.layout.expand(cmd)
                 p = subprocess.run(cmd, shell=True, cwd=wt, capture_output=True, text=True, timeout=1800)
                 if p.returncode != 0:
                     tail = (p.stdout + p.stderr)[-2000:]
@@ -979,7 +983,7 @@ class Orchestrator:
         wt = self.git.worktree(f"{holder.id}-plan", f"orch/read/{holder.id}")
         self.git.run("reset", "-q", "--hard", self.git.int_ref, "--", cwd=wt)
         depts = "\n".join(f"- {d.id}: {', '.join(d.write[:4])}" for d in self.registry.departments.values())
-        prompt = prompts.PLAN_TAIL.format(milestones=", ".join(milestones), departments=depts,
+        prompt = prompts.render(prompts.PLAN_TAIL, self.layout, milestones=", ".join(milestones), departments=depts,
                                           max_tasks=self.ex["max_tasks_per_milestone"])
         existing = [f"- {t.id} [{t.department}] {t.title} ({t.status})" for t in self.store.tasks(kind="work")][:80]
         if existing:
@@ -1026,7 +1030,7 @@ class Orchestrator:
     def scout(self, label: str | None = None) -> Task | None:
         """Competitive-intelligence / open-source scan. Findings land on the Vision Board as proposals for the human."""
         if "competitive-intelligence" not in self.registry.departments:
-            raise RuntimeError("competitive-intelligence department not configured in orchestration/departments.toml")
+            raise RuntimeError(f"competitive-intelligence department not configured in {self.layout.cfg('departments.toml')}")
         label = label or time.strftime("%Y-%m-%d")
         return self.create_task(title=f"Competitive and open-source scan ({label})", department="competitive-intelligence",
                                 kind="scout", agent="ci-director", stage="research", risk="low", complexity=3, priority=5,
@@ -1046,7 +1050,7 @@ class Orchestrator:
         aid = re.sub(r"[^a-z0-9-]+", "-", h["id"].lower()).strip("-")[:40]
         if hired >= cap or not aid or aid in self.registry.agents:
             return None
-        path = self.repo / "orchestration" / "departments.toml"
+        path = self.repo / self.layout.cfg("departments.toml")
         if path.exists():
             from ..orgdesign.designer import to_toml
             depts = tomllib.loads(path.read_text())["department"]
@@ -1055,7 +1059,7 @@ class Orchestrator:
                     x.setdefault("specialists", []).append({"id": aid, "title": h["title"][:80], "focus": h.get("focus", "")[:200]})
             text = to_toml(depts)
             path.write_text(text)
-            self.git.commit_system_files({"orchestration/departments.toml": text}, f"chore(org): {d.id} hired {h['title']}")
+            self.git.commit_system_files({self.layout.cfg("departments.toml"): text}, f"chore(org): {d.id} hired {h['title']}")
         from dataclasses import replace
         from ..registry.names import assign_names
         name = assign_names([aid], {})[aid]

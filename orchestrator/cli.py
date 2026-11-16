@@ -24,7 +24,7 @@ def human_id(o) -> str:
     if ACTING_AS:
         h = o.human_by(ACTING_AS)
         if not h:
-            raise SystemExit(f"unknown human {ACTING_AS!r}: add them under [[humans]] in orchestration/policy.toml")
+            raise SystemExit(f"unknown human {ACTING_AS!r}: add them under [[humans]] in {o.layout.cfg('policy.toml')}")
         return f"human:{h['name']}"
     return f"human:{o.human['name']}"
 
@@ -43,7 +43,7 @@ def cmd_init(args) -> int:
     plan, dest = Path(args.plan).resolve(), Path(args.dest).resolve()
     if not plan.is_file():
         print(f"plan not found: {plan}"); return 2
-    scaffold(dest, plan, args.name)
+    scaffold(dest, plan, args.name, layout=getattr(args, "layout", None) or "split")
     Git(dest).init()
     o = Orchestrator(dest)
     o.store.kv_set("project_name", args.name)
@@ -69,7 +69,7 @@ def cmd_github(args) -> int:
     if not ok:
         print(f"GitHub unavailable: {msg}\nConfigure `gh auth login`, then rerun `orch github`."); return 1
     login = gh.login()
-    owners = PermissionManager(o.registry).codeowners(f"@{login}")
+    owners = PermissionManager(o.registry, o.layout).codeowners(f"@{login}")
     co = o.repo / ".github" / "CODEOWNERS"
     if co.read_text() != owners:
         same = o.git.sha(o.git.main) == o.git.sha(o.git.integration)
@@ -129,7 +129,8 @@ def cmd_run(args) -> int:
 def cmd_build(args) -> int:
     """One-shot: init (+GitHub) -> discovery -> plan -> run, milestone by milestone."""
     dest = Path(args.dest).resolve()
-    if not (dest / ".orch" / "state.db").exists():
+    from .core.layout import state_dir
+    if not (state_dir(dest) / "state.db").exists():
         rc = cmd_init(args)
         if rc:
             return rc
@@ -177,7 +178,9 @@ def cmd_build(args) -> int:
 
 def _roadmap_milestones(dest: Path) -> list[str]:
     import re
-    text = (dest / "PROJECT_ROADMAP.md").read_text() if (dest / "PROJECT_ROADMAP.md").exists() else ""
+    from .core.layout import detect
+    road = dest / detect(dest).spec("PROJECT_ROADMAP.md")
+    text = road.read_text() if road.exists() else ""
     seen = []
     for m in re.findall(r"\bM\d+[a-z]?\b", text):
         if m not in seen and m != "M0":
@@ -247,7 +250,7 @@ def decide(o, aid: str, approved: bool, note: str = "", by: str | None = None) -
         return out
     if row["kind"] == "org":
         o.org.apply()
-        out.append("org design applied to orchestration/departments.toml (main + integration)")
+        out.append(f"org design applied to {o.layout.cfg('departments.toml')} (main + integration)")
     elif row["kind"] == "release":
         sha = o.git.promote(o.git.integration, o.git.main)
         o.push(o.git.main)
@@ -385,7 +388,7 @@ def staff(o) -> dict:
         o.org.apply()
         o.notifier.send("org", "Org design applied", o.org.describe(json.loads(o.store.kv_get("org_proposal") or "{}")))
         return {"state": "applied", "approval": aid,
-                "message": f"org design {aid} auto-applied (policy org.auto_apply); revert by editing orchestration/departments.toml"}
+                "message": f"org design {aid} auto-applied (policy org.auto_apply); revert by editing {o.layout.cfg('departments.toml')}"}
     return {"state": "pending", "approval": aid,
             "message": f"org design proposed: review with `orch review`, then `orch approve {aid}` or `orch approve {aid} --reject`"}
 
@@ -436,9 +439,9 @@ def _commit_human_files(o, rels: list[str], message: str) -> None:
 
 
 def assign_skill(o, name: str, department: str) -> bool:
-    """Add a skill to a department's `skills = [...]` in orchestration/departments.toml. Returns False if already there."""
+    """Add a skill to a department's `skills = [...]` in <cfg>/departments.toml. Returns False if already there."""
     from .orgdesign.designer import to_toml
-    path = o.repo / "orchestration" / "departments.toml"
+    path = o.repo / o.layout.cfg("departments.toml")
     depts = tomllib.loads(path.read_text())["department"]
     d = next((x for x in depts if x["id"] == department), None)
     if d is None:
@@ -449,7 +452,7 @@ def assign_skill(o, name: str, department: str) -> bool:
     text = to_toml(depts)
     tomllib.loads(text)
     path.write_text(text)
-    _commit_human_files(o, ["orchestration/departments.toml"], f"chore(skills): assign skill {name} to {department}")
+    _commit_human_files(o, [o.layout.cfg("departments.toml")], f"chore(skills): assign skill {name} to {department}")
     o.store.event("skill_assigned", None, human_id(o), skill=name, department=department)
     return True
 
@@ -552,7 +555,7 @@ def cmd_memory(args) -> int:
 def cmd_skill(args) -> int:
     o = _orch(args)
     if args.action == "list":
-        depts = tomllib.loads((o.repo / "orchestration" / "departments.toml").read_text())["department"]
+        depts = tomllib.loads((o.repo / o.layout.cfg("departments.toml")).read_text())["department"]
         glob = set(o.policy.get("skills", {}).get("global", []))
         for name, sk in o.skills.all().items():
             where = [d["id"] for d in depts if name in d.get("skills", [])] + (["(global)"] if name in glob else [])
@@ -645,6 +648,11 @@ def cmd_claude_setup(args) -> int:
     return 0
 
 
+def cmd_migrate_layout(args) -> int:
+    from .core.migrate import migrate_layout
+    return migrate_layout(Path(args.repo).resolve(), dry_run=args.dry_run, force=args.force)
+
+
 def cmd_dashboard(args) -> int:
     from .dashboard.server import serve
     serve(_orch(args), port=args.port)
@@ -662,6 +670,8 @@ def main(argv=None) -> int:
         p.add_argument("plan"); p.add_argument("--dest", required=True); p.add_argument("--name", required=True)
         p.add_argument("--github", action="store_true"); p.add_argument("--public", action="store_true")
         p.add_argument("--repo-name")
+        p.add_argument("--layout", choices=["split", "legacy"], default="split",
+                       help="split (default): product in app/, orchestration history in .ai-org/; legacy: old flat layout")
 
     p = sub.add_parser("init", help="scaffold the organization repo from PLAN.md"); init_args(p); p.set_defaults(f=cmd_init)
     p = sub.add_parser("build", help="init + discovery + plan + run, milestone by milestone"); init_args(p)
@@ -729,6 +739,10 @@ def main(argv=None) -> int:
     p = sub.add_parser("override", help="human override: put a blocked/failed task back to work, on your authority")
     p.add_argument("task"); p.add_argument("--reason"); p.set_defaults(f=cmd_override)
     p = sub.add_parser("mcp", help="run the MCP server (stdio) for Claude Code"); p.set_defaults(f=cmd_mcp)
+    p = sub.add_parser("migrate-layout", help="move a legacy repo to app/ + .ai-org/ and its state to ~/.orch/projects/")
+    p.add_argument("--dry-run", action="store_true"); p.add_argument("--force", action="store_true",
+                   help="migrate even while tasks are in progress or in review")
+    p.set_defaults(f=cmd_migrate_layout)
     p = sub.add_parser("claude-setup", help="connect this org repo to Claude Code (.mcp.json + /orch command)")
     p.add_argument("--global", dest="global_", action="store_true",
                    help="print the `claude mcp add` command for a user-wide server instead of writing files")

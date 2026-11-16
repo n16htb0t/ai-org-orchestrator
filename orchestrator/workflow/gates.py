@@ -81,17 +81,16 @@ class GatePipeline:
         return outcomes
 
     def gate_dept_tests(self, task: Task, wt: Path, attempt: int) -> GateOutcome:
-        src = self.o.policy["project"]["source_root"]
         cmds = [c for c in self.o.policy.get("dept_tests", []) if c["department"] == task.department]
         if not cmds:
             return GateOutcome("dept_tests", "SKIPPED", "orchestrator", "no test command configured for department", [])
         notes = []
         for c in cmds:
-            when = c.get("when", "").replace("{src}", src)
+            when = self.o.layout.expand(c.get("when", ""))
             if when and not (wt / when).exists():
                 notes.append(f"skipped ({when} absent)")
                 continue
-            cmd = c["command"].replace("{src}", src)
+            cmd = self.o.layout.expand(c["command"])
             try:
                 p = subprocess.run(cmd, shell=True, cwd=wt, capture_output=True, text=True, timeout=1200)
             except subprocess.TimeoutExpired:
@@ -133,7 +132,7 @@ class GatePipeline:
                     "cannot run yourself are executed here)\n" + "\n".join(f"{g['decision']}: {g['notes'][-2500:]}" for g in det)) if det else ""
         prompt = (self.o.ctx.build(task, wt, d.write) + "\n\n## Owner's handoff summary\n" +
                   str(task.result.get("summary", ""))[:1500] + evidence + "\n" +
-                  tail.format(task_id=task.id, files=", ".join(files[:80]) or "(none)", base=base))
+                  prompts.render(tail, self.o.layout, task_id=task.id, files=", ".join(files[:80]) or "(none)", base=base))
         res = self.o.call_agent(task, agent, d, purpose, prompt, schema, wt, tools=d.tools)
         changed = self.o.git.changed_paths(wt)
         bad = self.o.perm.violations(d.id, changed)

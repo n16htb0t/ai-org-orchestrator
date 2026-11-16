@@ -89,7 +89,7 @@ class Server:
           _obj({"label": _str()}), self.scout)
         T("orch_memory_add", "Add a fact to team memory (for one department, or everyone when department is omitted).",
           _obj({"text": _str(), "department": _str()}, ["text"]), self.memory_add)
-        T("orch_run_background", "Start `orch run` detached (output to .orch/run.log). Refuses if a run is already active.",
+        T("orch_run_background", "Start `orch run` detached (output to run.log in the project's state dir, ~/.orch/projects/<id>/). Refuses if a run is already active.",
           _obj({"milestone": _str(), "no_wait": {"type": "boolean", "default": False,
                                                  "description": "exit when only human-waiting items remain"}}),
           self.run_background)
@@ -220,8 +220,13 @@ class Server:
 
     # ------------------------------------------------------------------ background run
     @property
+    def state(self) -> Path:
+        from ..core.layout import state_dir
+        return state_dir(self.repo)
+
+    @property
     def pid_file(self) -> Path:
-        return self.repo / ".orch" / "run.pid"
+        return self.state / "run.pid"
 
     def _running_pid(self) -> int | None:
         try:
@@ -247,8 +252,8 @@ class Server:
     def run_background(self, milestone: str | None = None, no_wait: bool = False) -> dict:
         pid = self._running_pid()
         if pid:
-            raise RuntimeError(f"an orchestrator run is already active (pid {pid}); see {self.repo}/.orch/run.log")
-        (self.repo / ".orch").mkdir(exist_ok=True)
+            raise RuntimeError(f"an orchestrator run is already active (pid {pid}); see {self.state / 'run.log'}")
+        self.state.mkdir(parents=True, exist_ok=True)
         cmd = [sys.executable, "-m", "orchestrator", "-C", str(self.repo), "run"]
         if milestone:
             cmd += ["--milestone", milestone]
@@ -256,7 +261,7 @@ class Server:
             cmd.append("--no-wait")
         env = dict(os.environ)
         env["PYTHONPATH"] = os.pathsep.join(x for x in (str(cli.PKG_ROOT), env.get("PYTHONPATH", "")) if x)
-        logf = open(self.repo / ".orch" / "run.log", "ab")
+        logf = open(self.state / "run.log", "ab")
         try:
             proc = subprocess.Popen(cmd, cwd=self.repo, stdin=subprocess.DEVNULL, stdout=logf, stderr=subprocess.STDOUT,
                                     env=env, start_new_session=True)
@@ -264,7 +269,7 @@ class Server:
             logf.close()
         self.procs[proc.pid] = proc
         self.pid_file.write_text(str(proc.pid))
-        return {"started": True, "pid": proc.pid, "log": str(self.repo / ".orch" / "run.log"), "command": " ".join(cmd)}
+        return {"started": True, "pid": proc.pid, "log": str(self.state / "run.log"), "command": " ".join(cmd)}
 
     # ------------------------------------------------------------------ JSON-RPC
     def handle(self, msg: Any) -> Any:

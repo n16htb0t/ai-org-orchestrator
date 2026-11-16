@@ -161,8 +161,8 @@ class GitHubSync:
         self.o.store.kv_set("last_release_ts", str(time.time()))
         self.o.store.kv_set("release_count", str(n))
         self.o.store.event("release", None, "human", version=version, sha=sha, url=url)
-        (self.o.repo / ".orch").mkdir(exist_ok=True)
-        (self.o.repo / ".orch" / f"RELEASE_{version}.md").write_text("\n".join(notes))
+        self.o.state_dir.mkdir(parents=True, exist_ok=True)
+        (self.o.state_dir / f"RELEASE_{version}.md").write_text("\n".join(notes))
         return url or version
 
     # -- inbound: owner commands + issue intake -------------------------------------------

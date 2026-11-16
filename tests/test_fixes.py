@@ -10,7 +10,7 @@ from orchestrator.providers.claude_cli import bwrap_prefix
 
 from conftest import done, show, write
 
-BE = "project-source/backend/app/service.py"
+BE = "app/backend/app/service.py"
 
 
 def add(o, **kw):
@@ -35,7 +35,7 @@ def test_defects_from_passing_attempt_stay_open_and_go_to_follow_up(org):
 def test_review_and_security_findings_merge_into_one_follow_up(org):
     o, mock = org
     mock.on(lambda c: c.purpose == "work" and c.department == "backend",
-            lambda c: (write(c, "project-source/backend/app/auth/session.py"), done())[1])   # path -> high risk
+            lambda c: (write(c, "app/backend/app/auth/session.py"), done())[1])   # path -> high risk
     mock.on(lambda c: c.purpose == "gate_review", lambda c: {"decision": "APPROVED_WITH_CHANGES", "summary": "s",
                                                              "issues": [{"severity": "P3", "title": "Rename var", "detail": "d"}]})
     mock.on(lambda c: c.purpose == "gate_security", lambda c: {"decision": "APPROVED_WITH_CHANGES", "summary": "s",
@@ -65,7 +65,7 @@ def test_live_runs_and_context_stats_recorded(org):
     o.run(max_tasks=1)
     runs = o.store.q("SELECT * FROM runs WHERE task_id=?", (t.id,))
     assert runs and all(r["status"] == "ok" and r["ended"] for r in runs)
-    assert all(f"/.orch/logs/{t.id}/" in r["log_path"] for r in runs)
+    assert all(r["log_path"].startswith(str(o.state_dir / "logs" / t.id) + "/") for r in runs)
     assert o.store.q("SELECT MIN(prompt_chars) m FROM usage")[0]["m"] > 100
     assert mock.calls[0].sandbox_rw is not None or shutil.which("bwrap") is None
 
@@ -80,11 +80,11 @@ def test_parallel_calls_cannot_overshoot_department_budget(org):
 
     def slow(c):
         gate.wait(2)
-        write(c, f"project-source/backend/app/{c.task_id}.py")
+        write(c, f"app/backend/app/{c.task_id}.py")
         return done()
     mock.on(lambda c: c.purpose == "work", slow)
-    add(o, title="one", risk="low", result={"paths": ["project-source/backend/app/one"]})
-    add(o, title="two", risk="low", result={"paths": ["project-source/backend/app/two"]})   # disjoint -> parallel
+    add(o, title="one", risk="low", result={"paths": ["app/backend/app/one"]})
+    add(o, title="two", risk="low", result={"paths": ["app/backend/app/two"]})   # disjoint -> parallel
     threading.Timer(0.5, gate.set).start()
     o.run(max_tasks=2)
     st = sorted(t.status for t in o.store.tasks(department="backend"))
@@ -106,15 +106,15 @@ def test_board_writes_department_history_and_board(org):
     mock.on(lambda c: c.purpose == "work", lambda c: (write(c, BE), done("made service"))[1])
     add(o)
     o.run()
-    hist = show(o, "integration", "departments/backend/HISTORY.md")
-    board = show(o, "integration", "departments/backend/BOARD.md")
+    hist = show(o, "integration", ".ai-org/departments/backend/HISTORY.md")
+    board = show(o, "integration", ".ai-org/departments/backend/BOARD.md")
     assert "Build service" in hist and "made service" in hist
     assert "# Backend Development" in board
 
 
 def test_context_cache_is_content_addressed(org):
     o, _ = org
-    (o.repo / "PROJECT_REQUIREMENTS.md").write_text("REQ-001 health endpoint\n")
+    (o.repo / ".ai-org/spec/PROJECT_REQUIREMENTS.md").write_text("REQ-001 health endpoint\n")
     t = add(o, title="health endpoint")
     o.ctx.build(t, o.repo, [])
     misses = o.ctx.misses
@@ -147,7 +147,7 @@ def test_restart_during_gates_resumes_gates_without_redoing_work(org):
     t.result["work_sha"] = o.git.commit_all(wt, "work", "dev")
     o.store.save_task(t)
     o.store.set_status(t, "review")
-    (wt / "quality").mkdir(exist_ok=True); (wt / "quality/half-written.md").write_text("partial")
+    (wt / "quality").mkdir(exist_ok=True); (wt / ".ai-org/quality/half-written.md").write_text("partial")
     from orchestrator.core.engine import Orchestrator
     o2 = Orchestrator(o.repo, provider=mock, policy=o.policy); o2.log = lambda m: None
     o2.run()
@@ -155,7 +155,7 @@ def test_restart_during_gates_resumes_gates_without_redoing_work(org):
     assert t2.status == "completed" and t2.attempts == 1
     assert not [c for c in mock.calls if c.purpose == "work"]           # agent work not repeated
     assert show(o2, "integration", BE) == "done"
-    assert show(o2, "integration", "quality/half-written.md") == ""
+    assert show(o2, "integration", ".ai-org/quality/half-written.md") == ""
 
 
 @pytest.mark.skipif(not shutil.which("bwrap"), reason="bubblewrap not installed")

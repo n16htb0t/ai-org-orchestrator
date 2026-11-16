@@ -39,7 +39,7 @@ ownership boundaries and quality gates, with a human Project Owner above everyon
  +-----------------------------------------------------------------------------------+
         |                      |                           |
         v                      v                           v
-  .orch/state.db (SQLite)   git: main / integration /    GitHub: PR per task, issues,
+  ~/.orch/.../state.db      git: main / integration /    GitHub: PR per task, issues,
   audit + state             dept/<dept>/<task> worktrees  owner commands (gh CLI)
 ```
 
@@ -68,7 +68,7 @@ Release: `orch release` checks the automated release gate (no open P0/P1, no unf
 | `dashboard/` | stdlib HTTP server + single-page UI; write actions need a per-process token |
 | `scaffold/` | generates the org repo (layout, CI templates, CODEOWNERS, default skills) |
 
-## State (`.orch/state.db`)
+## State (`~/.orch/projects/<id>/state.db`)
 
 | Table | Contents |
 |---|---|
@@ -117,7 +117,7 @@ waits. Every action is an audited event.
 - **Memory**: each gate rejection becomes a lesson for the owning department; agent `learnings` and human facts
   are stored too. The top matches for a task are added to its prompt; mirrored to `departments/<id>/LESSONS.md`
   and `shared/knowledge-base/MEMORY.md`.
-- **Skills**: `orchestration/skills/<name>/SKILL.md`, assigned per department/agent or globally. Agents get a short
+- **Skills**: `.ai-org/config/skills/<name>/SKILL.md`, assigned per department/agent or globally. Agents get a short
   index and Read the full file on demand (SKILLS.md).
 - **Org design**: after discovery the Org Designer may tailor departments and specialists
   (`[org] design_after_discovery`, `auto_apply`); leads may hire specialists at runtime (`max_hires_per_department`).
@@ -135,9 +135,9 @@ and is called when a release approval is granted. Everything is a no-op without 
 
 | You want | Change |
 |---|---|
-| a department or specialist | `orchestration/departments.toml` in the org repo (no engine change) |
-| gates, risk rules, budgets, routing, test commands | `orchestration/policy.toml` |
-| a skill | `orchestration/skills/<name>/SKILL.md` + `skills = [...]` (SKILLS.md) |
+| a department or specialist | `.ai-org/config/departments.toml` in the org repo (no engine change) |
+| gates, risk rules, budgets, routing, test commands | `.ai-org/config/policy.toml` |
+| a skill | `.ai-org/config/skills/<name>/SKILL.md` + `skills = [...]` (SKILLS.md) |
 | a model backend | implement `Provider.run` in `providers/` and register it in `get_provider` (PROVIDERS.md) |
 | a new gate | `gate_<name>` method in `workflow/gates.py`, then list it in `[gates]` |
 | a notification channel | `human/notify.py` |
