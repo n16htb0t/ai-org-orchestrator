@@ -380,3 +380,27 @@ def test_ci_gate_ignores_failures_already_on_integration(org, monkeypatch):
     monkeypatch.setattr(o.prs, "ci_status", lambda sha, timeout_sec, poll_sec=20:
                         ("FAIL", "backend: failure — mine") if sha != o.git.sha(o.git.int_ref) else ("PASS", "ok"))
     assert o.gates.gate_ci(o.store.get_task(t.id), wt, 1).decision == "FAIL"
+
+
+def test_blocker_naming_an_open_task_becomes_a_dependency(org):
+    o, mock = org
+    other = add(o, title="Fix contract test paths", department="api")
+    n = {"i": 0}
+
+    def w(c):
+        if c.department == "api":
+            write(c, ".ai-org/shared/contracts/openapi.yaml", "openapi: 3.1.0\n")
+            return done()
+        n["i"] += 1
+        if n["i"] == 1:
+            return {"status": "blocked", "summary": "waiting", "files_changed": [],
+                    "blockers": [f"tests reference old paths until {other.id} lands"]}
+        write(c, BE)
+        return done()
+    mock.on(lambda c: c.purpose == "work", w)
+    o.ex["max_parallel"] = 1
+    t = add(o, title="CI job")
+    o.store.set_status(o.store.get_task(other.id), "blocked")      # other not runnable yet
+    o.run_task(t.id)
+    t = o.store.get_task(t.id)
+    assert other.id in t.depends_on and t.status == "backlog"

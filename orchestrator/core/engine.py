@@ -678,6 +678,12 @@ class Orchestrator:
             return
         if out.get("status") == "blocked":
             dep_ids = self._spawn_requests(task, out.get("requests") or [], blocking_only=True)
+            # blockers that name existing unfinished tasks become dependencies (wait instead of escalating)
+            named = set(re.findall(r"\bT-[0-9a-f]{8}\b", " ".join(out.get("blockers", [])) + " " + out.get("summary", "")))
+            for tid in sorted(named - {task.id} - set(task.depends_on)):
+                other = self.store.get_task(tid)
+                if other and other.status not in ("completed", "cancelled", "failed"):
+                    dep_ids.append(tid)
             task.result["blockers"] = out.get("blockers", [])
             task.attempts -= 1  # being blocked on others is not a failed attempt
             if dep_ids:
