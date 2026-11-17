@@ -277,3 +277,15 @@ def test_migrate_layout_legacy_repo_with_open_task_branch(tmp_path, orch_home):
     assert show(o2, "main", "app/backend/app/b.py") == "b = 2"
     # idempotent
     assert migrate_layout(repo, log=out.append) == 0
+
+
+def test_stale_reference_tasks_after_migration(org):
+    from orchestrator.core.migrate import stale_reference_tasks
+    o, _ = org
+    o.git.commit_system_files({"app/backend/conf.py": "ROOT = 'project-source/backend'\n",
+                               ".ai-org/quality/test-reports/T-1.md": "ran in project-source/backend\n"}, "seed")
+    ids = stale_reference_tasks(o)
+    tasks = [o.store.get_task(i) for i in ids]
+    assert [t.department for t in tasks] == ["backend"]                      # historical report ignored
+    assert "app/backend/conf.py" in tasks[0].description and tasks[0].result["paths"] == ["app/backend/conf.py"]
+    assert stale_reference_tasks(o) == []                                    # idempotent (duplicate detection)

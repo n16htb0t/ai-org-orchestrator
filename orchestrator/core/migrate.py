@@ -312,6 +312,13 @@ def migrate_layout(repo: Path, dry_run: bool = False, force: bool = False, log=p
         _move_state(repo, legacy_state, new_state, log)
     log("migrated: " + ", ".join(done))
     log(f"state: {new_state}")
+    try:
+        from .engine import Orchestrator
+        created = stale_reference_tasks(Orchestrator(repo))
+        if created:
+            log(f"created {len(created)} follow-up task(s) to update old path references: {', '.join(created)}")
+    except Exception as e:  # never fail a finished migration on the follow-up scan
+        log(f"note: stale-reference scan skipped ({e!r})")
     log("restart `orch`; tasks that were assigned recreate their worktrees.")
     return 0
 
@@ -352,3 +359,40 @@ def _move_state(repo: Path, old: Path, new: Path, log) -> None:
         con.close()
     if not any(old.iterdir()):
         old.rmdir()
+
+
+STALE = r"project-source/|(^|[^.a-z/-])(departments|shared|quality|reviews|vision-board)/"
+HISTORICAL = [":!.ai-org/tasks", ":!.ai-org/vision-board", ":!.ai-org/departments/*/HISTORY.md",
+              ":!.ai-org/departments/*/BOARD.md", ":!.ai-org/departments/*/LESSONS.md", ":!.ai-org/quality/test-reports",
+              ":!.ai-org/reviews", ":!.ai-org/config", ":!.ai-org/departments/security/reports", ":!README.md",
+              ":!.github/scripts", ":!.ai-org/quality/defects", ":!.ai-org/quality/traceability.md",
+              ":!.ai-org/shared/knowledge-base/MEMORY.md", ":!**/README.md"]
+MAPPING_NOTE = ("Old -> new: project-source/ -> app/; infrastructure/ -> app/infrastructure/; docs/ -> app/docs/; "
+                "orchestration/ -> .ai-org/config/; PROJECT_*.md -> .ai-org/spec/; departments/ tasks/ vision-board/ "
+                "quality/ reviews/ shared/ integration/ monitoring/ -> .ai-org/<same>/. Recompute relative paths "
+                "(e.g. compose mounts like ../infrastructure/...) from each file's new location.")
+
+
+def stale_reference_tasks(o) -> list[str]:
+    """After a migration, agent-written files can still mention old paths. Create one task per owning department."""
+    import collections
+    out = git(o.repo, "grep", "-l", "-E", STALE, o.git.int_ref, "--", ".", *HISTORICAL, check=False)
+    files = [l.split(":", 1)[1] for l in out.splitlines() if ":" in l]
+    by: dict[str, list[str]] = collections.defaultdict(list)
+    for f in files:
+        owners = o.perm.owner_of(f) or ([o.perm.default_owner] if o.perm.default_owner and f.startswith(o.policy["project"]["source_root"] + "/") else [])
+        by[owners[0] if owners else "project-management"].append(f)
+    ids = []
+    for dept, fs in sorted(by.items()):
+        t = o.create_task(actor="orchestrator", title=f"Update references to the new repo layout ({dept})"[:160],
+                          department=dept, stage="maintenance", risk="medium", complexity=2,
+                          description=("The repository was migrated to the app/ + .ai-org/ layout. These files still "
+                                       "reference old paths; update every path reference so it works in the new layout. "
+                                       "Historical records are out of scope.\n" + MAPPING_NOTE + "\nFiles:\n" +
+                                       "\n".join(f"- {f}" for f in fs)),
+                          acceptance=["No listed file references a pre-migration path",
+                                      "Relevant tests/commands still pass in the new layout"],
+                          result={"paths": fs})
+        if t:
+            ids.append(t.id)
+    return ids
