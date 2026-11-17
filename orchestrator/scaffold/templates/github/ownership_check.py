@@ -38,10 +38,10 @@ def governance(t):
                  f"{o}vision-board/**", f"{o}tasks/**", ".orch/**", f"{o}departments/*/HISTORY.md",
                  f"{o}departments/*/BOARD.md", f"{o}departments/*/LESSONS.md", f"{o}shared/knowledge-base/MEMORY.md",
                  f"{o}quality/defects/**", f"{o}quality/traceability.md"]
-    if o:   # split layout: folder READMEs are human/orchestrator-owned
-        dirs = ([t["src"], o.rstrip("/"), f"{o}spec", f"{o}departments", f"{o}vision-board", f"{o}quality", f"{o}reviews",
-                 f"{o}shared", f"{o}integration", f"{o}monitoring"] + [f"{o}quality/{q}" for q in QUALITY]
-                + [f"{o}shared/{s}" for s in SHARED])
+    if o:   # split layout: top-level folder guides are human/orchestrator-owned; nested READMEs belong to the
+            # department that owns the folder (same rule as the engine's Layout.protected)
+        dirs = [t["src"], o.rstrip("/"), f"{o}spec", f"{o}departments", f"{o}vision-board", f"{o}quality", f"{o}reviews",
+                f"{o}shared", f"{o}integration", f"{o}monitoring"]
         protected += [f"{d}/README.md" for d in dirs]
     return protected, system
 
