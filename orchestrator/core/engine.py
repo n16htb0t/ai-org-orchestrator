@@ -797,9 +797,13 @@ class Orchestrator:
     def push_branch(self, branch: str | None) -> None:
         if branch and self.policy.get("github", {}).get("push", True) and not subprocess.run(
                 ["git", "remote", "get-url", "origin"], cwd=self.repo, capture_output=True).returncode:
+            # push integration first: CI diffs the task branch against origin/integration, and the orchestrator's
+            # register commits on local integration would otherwise look like the task's own changes
+            subprocess.run(["git", "push", "-q", "origin", f"{self.git.int_ref}:refs/heads/{self.git.integration}"],
+                           cwd=self.repo, capture_output=True, text=True)
             p = subprocess.run(["git", "push", "-q", "-f", "origin", f"refs/heads/{branch}:refs/heads/{branch}"],
                                cwd=self.repo, capture_output=True, text=True)
-            self.store.event("push", None, "orchestrator", branches=[branch], ok=p.returncode == 0,
+            self.store.event("push", None, "orchestrator", branches=[self.git.integration, branch], ok=p.returncode == 0,
                              error=p.stderr[-300:] if p.returncode else None)
 
     def push(self, *branches: str) -> None:
