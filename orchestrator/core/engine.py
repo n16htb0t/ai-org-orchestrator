@@ -611,7 +611,7 @@ class Orchestrator:
             wt = self.git.worktree(task.id, task.branch)
             # discard uncommitted leftovers from the interrupted gate; committed work stays
             self.git.run("reset", "-q", "--hard", "HEAD", cwd=wt)
-            self.git.run("clean", "-qfd", cwd=wt)
+            self.git.run("clean", "-qfd", cwd=wt, check=False)   # tolerate files a container left behind
             self.store.save_task(task)
             self.store.set_status(task, "review", attempt=task.attempts, reason="resuming gates")
             self.run_gates_and_integrate(task, wt, task.attempts)
