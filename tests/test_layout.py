@@ -70,10 +70,13 @@ def test_registry_and_permissions_follow_the_layout():
     assert pm.can_write("backend", ".ai-org/departments/backend/README.md")      # own workspace README stays editable
     for dept in ("qa", "documentation", "product", "backend", "sre"):
         for path in (".ai-org/config/policy.toml", ".ai-org/tasks/INDEX.json", ".ai-org/quality/README.md",
-                     ".ai-org/quality/test-reports/README.md", ".ai-org/shared/README.md", ".ai-org/README.md",
+                     ".ai-org/shared/README.md", ".ai-org/README.md",
                      ".ai-org/spec/README.md", ".ai-org/departments/README.md", ".ai-org/monitoring/README.md",
                      "app/README.md", ".ai-org/departments/backend/HISTORY.md"):
             assert not pm.can_write(dept, path), (dept, path)
+    # nested folder READMEs belong to the department that owns the folder (e.g. an ADR index)
+    assert pm.can_write("qa", ".ai-org/quality/test-reports/README.md")
+    assert pm.can_write("architecture", ".ai-org/shared/approved-decisions/README.md")
     legacy = PermissionManager(Registry.load(src="project-source"), "project-source")
     assert legacy.can_write("backend", "project-source/backend/app/main.py")
     assert legacy.can_write("devops", "project-source/infrastructure/main.tf")

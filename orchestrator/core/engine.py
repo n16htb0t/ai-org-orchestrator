@@ -299,7 +299,9 @@ class Orchestrator:
                 self.store.save_task(t)
                 self.store.set_status(t, "assigned", reason="recovered after restart (resuming gates)")
             elif t.status in ("in_progress", "review"):
-                self.store.set_status(t, "assigned", reason="recovered after restart")
+                t.attempts = max(0, t.attempts - 1)   # an interrupted attempt is not the task's failure
+                self.store.save_task(t)
+                self.store.set_status(t, "assigned", reason="recovered after restart (attempt not counted)")
         for r in self.store.q("SELECT id FROM runs WHERE status='running'"):
             self.store.end_run(r["id"], False, "interrupted by restart")
         self.kill_orphan_agents()

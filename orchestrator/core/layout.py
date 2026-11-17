@@ -118,7 +118,11 @@ class Layout:
                o("departments/*/BOARD.md"), o("departments/*/LESSONS.md"), o("shared/knowledge-base/MEMORY.md"),
                o("quality/defects/**"), o("quality/traceability.md")]
         if not self.is_legacy:
-            out += [f"{d}/README.md" for d in self.readme_dirs() if not d.startswith((o("tasks"), o("config")))]
+            # only the top-level folder guides are human/orchestrator-owned; nested folder READMEs (e.g. an ADR index
+            # in shared/approved-decisions/) belong to the department that owns that folder
+            top = {self.src, self.org_root, o("spec"), o("departments"), o("vision-board"), o("quality"), o("reviews"),
+                   o("shared"), o("integration"), o("monitoring")}
+            out += [f"{d}/README.md" for d in self.readme_dirs() if d in top]
         return out
 
 

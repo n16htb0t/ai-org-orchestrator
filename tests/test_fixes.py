@@ -181,3 +181,12 @@ def test_departments_get_secret_hiding_except_gh_scouts(org):
     ci = o.sandbox_for(o.registry.dept("competitive-intelligence"))
     assert "!~/.ssh" in be and "!~/.config/gh" in be
     assert "!~/.ssh" in ci and "!~/.config/gh" not in ci
+
+
+def test_restart_does_not_charge_an_attempt(org):
+    o, mock = org
+    t = add(o)
+    t.attempts = 2; o.store.save_task(t); o.store.set_status(t, "in_progress")
+    o.recover()
+    t = o.store.get_task(t.id)
+    assert t.status == "assigned" and t.attempts == 1
