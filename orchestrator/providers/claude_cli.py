@@ -28,9 +28,13 @@ def bwrap_prefix(cwd: Path, rw: list[str]) -> list[str]:
     secrets such as ~/.ssh, cloud credentials and tokens are invisible to agents, not merely read-only."""
     cmd = ["bwrap", "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--tmpfs", "/tmp",
            "--die-with-parent", "--new-session"]
+    hidden = set()
     for p in rw:
         if p.startswith("!"):
-            h = os.path.expanduser(p[1:])
+            h = os.path.realpath(os.path.expanduser(p[1:]))   # mount targets must not go through symlinks
+            if h in hidden:
+                continue
+            hidden.add(h)
             if os.path.isdir(h):
                 cmd += ["--tmpfs", h]
             elif os.path.exists(h):

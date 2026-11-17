@@ -190,3 +190,20 @@ def test_restart_does_not_charge_an_attempt(org):
     o.recover()
     t = o.store.get_task(t.id)
     assert t.status == "assigned" and t.attempts == 1
+
+
+@pytest.mark.skipif(not shutil.which("bwrap"), reason="bubblewrap not installed")
+def test_department_checks_run_sandboxed(org):
+    o, _ = org
+    o.sandbox_rw = ["~/.cache"]
+    outside = Path(__file__).parent / ".dept_check_probe"
+    outside.unlink(missing_ok=True)
+    o.policy["dept_tests"] = [{"department": "backend",
+                               "command": f"echo hi > inside.txt; echo x > {outside} || echo BLOCKED"}]
+    t = add(o); t.branch = f"dept/backend/{t.id}"; o.store.save_task(t)
+    wt = o.git.worktree(t.id, t.branch)
+    out = o.gates.gate_dept_tests(o.store.get_task(t.id), wt, 1)
+    assert (wt / "inside.txt").exists() and not outside.exists() and "BLOCKED" in out.notes
+    argv = o.gates.sandboxed("backend", "pytest -q", wt)
+    assert argv[0] == "bwrap" and "/run/docker.sock" in " ".join(argv)
+    assert "/run/docker.sock" not in " ".join(o.gates.sandboxed("backend", "docker run x", wt))

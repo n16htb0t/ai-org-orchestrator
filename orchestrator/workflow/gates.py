@@ -103,7 +103,8 @@ class GatePipeline:
                 continue
             cmd = self.o.layout.expand(c["command"])
             try:
-                p = subprocess.run(cmd, shell=True, cwd=wt, capture_output=True, text=True, timeout=1200)
+                p = subprocess.run(self.sandboxed(task.department, cmd, wt), cwd=wt, capture_output=True, text=True,
+                                   timeout=1200)
             except subprocess.TimeoutExpired:
                 return GateOutcome("dept_tests", "FAIL", "orchestrator", f"timeout: {cmd}", [])
             # progress/noise goes to stderr; keep results (stdout) last so they survive truncation
@@ -126,6 +127,17 @@ class GatePipeline:
         return GateOutcome("dept_tests", "PASS" if any("-> ok" in n or "pre-existing" in n for n in notes) else "SKIPPED",
                            "orchestrator", "\n".join(notes), [])
 
+    def sandboxed(self, department: str, cmd: str, cwd: Path) -> list[str]:
+        """Department checks execute code agents wrote (tests, scripts): run them in the agents' OS sandbox. Writes only
+        in the worktree + tool caches, secrets hidden; the Docker socket is hidden unless the command itself uses Docker."""
+        from ..providers.claude_cli import bwrap_prefix
+        rw = self.o.sandbox_for(self.o.registry.dept(department)) if department in self.o.registry.departments else None
+        if rw is None:
+            return ["sh", "-c", cmd]
+        if "docker" not in cmd:
+            rw = rw + ["!/var/run/docker.sock", "!/run/docker.sock"]
+        return bwrap_prefix(cwd, rw) + ["sh", "-c", cmd]
+
     def _baseline_failures(self, department: str, cmd: str) -> set[str] | None:
         """Failing test ids of the same command on the current integration head (cached per commit)."""
         import hashlib
@@ -139,7 +151,7 @@ class GatePipeline:
         try:
             bwt = self.o.git.worktree(bid, f"orch/baseline/{department}")
             self.o.git.run("reset", "-q", "--hard", self.o.git.int_ref, "--", cwd=bwt)
-            p = subprocess.run(cmd, shell=True, cwd=bwt, capture_output=True, text=True, timeout=1200)
+            p = subprocess.run(self.sandboxed(department, cmd, bwt), cwd=bwt, capture_output=True, text=True, timeout=1200)
             fails = failing_tests(p.stdout + p.stderr) if p.returncode != 0 else set()
         except Exception:
             return None
