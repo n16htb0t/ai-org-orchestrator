@@ -404,3 +404,16 @@ def test_blocker_naming_an_open_task_becomes_a_dependency(org):
     o.run_task(t.id)
     t = o.store.get_task(t.id)
     assert other.id in t.depends_on and t.status == "backlog"
+
+
+def test_not_needed_with_unmerged_branch_work_is_gated_and_merged(org):
+    o, mock = org
+    t = add(o, title="Migration")
+    t.branch = f"dept/backend/{t.id}"; t.attempts = 1; o.store.save_task(t)
+    wt = o.git.worktree(t.id, t.branch)
+    (wt / BE).parent.mkdir(parents=True, exist_ok=True); (wt / BE).write_text("migration = 1\n")
+    o.git.commit_all(wt, f"{t.id}: earlier attempt", "dev")                  # committed but never integrated
+    mock.on(lambda c: c.purpose == "work", lambda c: {"status": "not_needed", "summary": "migration exists", "files_changed": []})
+    o.run()
+    assert o.store.get_task(t.id).status == "completed"
+    assert show(o, "integration", BE) == "migration = 1"                       # actually merged

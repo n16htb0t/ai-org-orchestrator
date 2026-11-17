@@ -514,9 +514,16 @@ class Orchestrator:
         rd = self.registry.gate_department("review")
         if rd.id == task.department:
             rd = self.registry.dept("architecture")
-        prompt = (self.ctx.build(task, wt, []) + prompts.NOT_NEEDED_TAIL.format(claim=str(out.get("summary", ""))[:1500]))
-        res = self.call_agent(task, rd.lead, rd, "gate_review", prompt, schemas.REVIEW_GATE, wt, tools=["Read", "Glob", "Grep", "Bash"])
-        self.git.revert_paths(wt, self.git.changed_paths(wt))
+        # verify against what is actually integrated, not against this task's branch
+        vwt = self.git.worktree(f"{task.id}-verify", f"orch/verify/{task.id}")
+        self.git.run("reset", "-q", "--hard", self.git.int_ref, "--", cwd=vwt)
+        prompt = (self.ctx.build(task, vwt, []) + prompts.NOT_NEEDED_TAIL.format(claim=str(out.get("summary", ""))[:1500]))
+        try:
+            res = self.call_agent(task, rd.lead, rd, "gate_review", prompt, schemas.REVIEW_GATE, vwt,
+                                  tools=["Read", "Glob", "Grep", "Bash"])
+        finally:
+            self.git.remove_worktree(f"{task.id}-verify")
+            self.git.run("branch", "-D", f"orch/verify/{task.id}", check=False)
         decision = res.output.get("decision") if res.ok else "ERROR"
         self.store.record_gate(task.id, attempt, "not_needed", rd.lead.id, decision or "ERROR",
                                self.git.sha("HEAD", cwd=wt), str(res.output.get("summary", res.error or ""))[:2000])
@@ -674,8 +681,13 @@ class Orchestrator:
             self.store.set_status(task, "blocked", reason="waiting for the human's answer", gate="question")
             return
         if out.get("status") == "not_needed" and not changed:
-            self.verify_not_needed(task, wt, agent, out, attempt)
-            return
+            if self.git.branch_diff_paths(task.branch):
+                # earlier attempts already committed the work on this branch: it still has to be gated and merged
+                out["status"] = "done"
+                self.store.event("not_needed_has_unmerged_work", task.id, agent.id)
+            else:
+                self.verify_not_needed(task, wt, agent, out, attempt)
+                return
         if out.get("status") == "blocked":
             dep_ids = self._spawn_requests(task, out.get("requests") or [], blocking_only=True)
             # blockers that name existing unfinished tasks become dependencies (wait instead of escalating)
