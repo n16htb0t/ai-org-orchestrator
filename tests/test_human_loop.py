@@ -358,3 +358,25 @@ def test_milestone_run_includes_unscheduled_tasks_and_never_spins(org):
     assert time.time() - t0 < 30
     st = {x.id: o.store.get_task(x.id).status for x in (a, b, c)}
     assert st[a.id] == "completed" and st[b.id] == "completed" and st[c.id] == "assigned" or st[c.id] == "backlog"
+
+
+def test_ci_gate_ignores_failures_already_on_integration(org, monkeypatch):
+    o, _ = org
+    o.prs.enabled = True; o.prs._repo = "x/y"
+    calls = []
+
+    def ci(sha, timeout_sec, poll_sec=20):
+        calls.append(sha)
+        return "FAIL", "backend: failure — tests broke\nlog..."
+    monkeypatch.setattr(o.prs, "ci_status", ci)
+    monkeypatch.setattr(o, "push_branch", lambda b: None)
+    t = add(o)
+    t.branch = f"dept/backend/{t.id}"; o.store.save_task(t)
+    wt = o.git.worktree(t.id, t.branch)
+    (wt / "app/backend").mkdir(parents=True, exist_ok=True); (wt / "app/backend/x.py").write_text("x=1\n")
+    o.git.commit_all(wt, "work", "dev")
+    out = o.gates.gate_ci(o.store.get_task(t.id), wt, 1)
+    assert out.decision == "SKIPPED" and "pre-existing" in out.notes and len(calls) == 2
+    monkeypatch.setattr(o.prs, "ci_status", lambda sha, timeout_sec, poll_sec=20:
+                        ("FAIL", "backend: failure — mine") if sha != o.git.sha(o.git.int_ref) else ("PASS", "ok"))
+    assert o.gates.gate_ci(o.store.get_task(t.id), wt, 1).decision == "FAIL"

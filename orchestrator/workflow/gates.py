@@ -187,6 +187,16 @@ class GatePipeline:
         self.o.push_branch(task.branch)
         timeout = float(self.o.policy.get("github", {}).get("ci_timeout_min", 20)) * 60
         decision, details = self.o.prs.ci_status(sha, timeout)
+        if decision == "FAIL":
+            # Not the task's fault if the same checks already fail on integration (e.g. breakage from other work).
+            base_sha = self.o.git.sha(self.o.git.int_ref)
+            base_decision, base_details = self.o.prs.ci_status(base_sha, 60, poll_sec=10)
+            failing = lambda txt: {l.split(":")[0].strip() for l in txt.splitlines() if ": failure" in l}  # noqa: E731
+            if base_decision == "FAIL" and failing(details) and failing(details) <= failing(base_details):
+                self.o.store.event("ci_preexisting_failure", task.id, "github-actions", checks=sorted(failing(details)))
+                return GateOutcome("ci", "SKIPPED", "github-actions",
+                                   "same checks already fail on integration (pre-existing, not caused by this task):\n"
+                                   + details[-1500:], [])
         issues = [] if decision != "FAIL" else [{"severity": "P1", "title": "CI checks failed on the task branch",
                                                   "detail": details[-3000:]}]
         return GateOutcome("ci", decision, "github-actions", details[-3000:], issues)
