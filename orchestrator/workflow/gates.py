@@ -34,6 +34,17 @@ class GateOutcome:
         return self.decision in PASS_DECISIONS
 
 
+def failing_tests(output: str) -> set[str]:
+    """pytest/node test ids reported as FAILED/ERROR in an output log."""
+    out = set()
+    for line in output.splitlines():
+        line = line.strip()
+        for tag in ("FAILED ", "ERROR "):
+            if line.startswith(tag):
+                out.add(line[len(tag):].split(" - ")[0].strip())
+    return out
+
+
 class GatePipeline:
     def __init__(self, orch: "Orchestrator"):
         self.o = orch
@@ -98,12 +109,56 @@ class GatePipeline:
             # progress/noise goes to stderr; keep results (stdout) last so they survive truncation
             tail = (p.stderr[-1200:] + "\n--- stdout ---\n" + p.stdout[-2400:]) if p.returncode == 0 else (p.stdout + p.stderr)[-2500:]
             if p.returncode != 0:
-                return GateOutcome("dept_tests", "FAIL", "orchestrator", f"$ {cmd}\nexit {p.returncode}\n{tail}",
-                                   [{"severity": "P1", "title": "Department test suite fails", "detail": tail,
+                mine = failing_tests(p.stdout + p.stderr)
+                base = self._baseline_failures(task.department, cmd) if mine else None
+                if base is not None and mine <= base:
+                    # everything that fails here already fails on integration: not this task's fault
+                    self._ensure_fix_task(task.department, base, cmd)
+                    notes.append(f"$ {cmd} -> pre-existing failures only ({len(mine)} test(s) also fail on "
+                                 f"integration; a fix task exists)\n{tail[-1500:]}")
+                    continue
+                new_fail = sorted(mine - (base or set())) if mine else []
+                detail = (f"New failures caused by this change: {', '.join(new_fail[:15])}\n" if new_fail else "") + tail
+                return GateOutcome("dept_tests", "FAIL", "orchestrator", f"$ {cmd}\nexit {p.returncode}\n{detail}",
+                                   [{"severity": "P1", "title": "Department test suite fails", "detail": detail,
                                      "steps": cmd, "expected": "exit 0", "actual": f"exit {p.returncode}"}])
             notes.append(f"$ {cmd} -> ok\n{tail[-2400:]}")
-        return GateOutcome("dept_tests", "PASS" if any("-> ok" in n for n in notes) else "SKIPPED", "orchestrator",
-                           "\n".join(notes), [])
+        return GateOutcome("dept_tests", "PASS" if any("-> ok" in n or "pre-existing" in n for n in notes) else "SKIPPED",
+                           "orchestrator", "\n".join(notes), [])
+
+    def _baseline_failures(self, department: str, cmd: str) -> set[str] | None:
+        """Failing test ids of the same command on the current integration head (cached per commit)."""
+        import hashlib
+        import json as _json
+        head = self.o.git.sha(self.o.git.int_ref)
+        key = f"baseline:{hashlib.sha1((cmd + head).encode()).hexdigest()[:16]}"
+        cached = self.o.store.kv_get(key)
+        if cached is not None:
+            return set(_json.loads(cached))
+        bid = f"_baseline-{department}"
+        try:
+            bwt = self.o.git.worktree(bid, f"orch/baseline/{department}")
+            self.o.git.run("reset", "-q", "--hard", self.o.git.int_ref, "--", cwd=bwt)
+            p = subprocess.run(cmd, shell=True, cwd=bwt, capture_output=True, text=True, timeout=1200)
+            fails = failing_tests(p.stdout + p.stderr) if p.returncode != 0 else set()
+        except Exception:
+            return None
+        finally:
+            self.o.git.remove_worktree(bid)
+        self.o.store.kv_set(key, _json.dumps(sorted(fails)))
+        return fails
+
+    def _ensure_fix_task(self, department: str, failures: set[str], cmd: str) -> None:
+        if not failures or any(t.title.startswith("Fix failing tests on integration") and t.department == department
+                                and t.status not in ("completed", "cancelled", "failed") for t in self.o.store.tasks()):
+            return
+        self.o.create_task(actor="orchestrator", title=f"Fix failing tests on integration ({department})"[:160],
+                           department=department, stage="maintenance", risk="medium", complexity=3, priority=1,
+                           description=("These tests fail on the integration branch (not caused by any single open task)."
+                                        " Find the root cause and fix it; do not delete or skip tests to make them pass."
+                                        f"\nCommand: {cmd}\nFailing:\n" + "\n".join(f"- {f}" for f in sorted(failures)[:40])),
+                           acceptance=["The department test command passes on integration",
+                                       "No test was deleted, skipped or weakened to get there"])
 
     def _gate_dept(self, role: str, task: Task):
         if role == "supervisor":

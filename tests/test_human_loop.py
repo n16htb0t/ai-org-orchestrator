@@ -417,3 +417,22 @@ def test_not_needed_with_unmerged_branch_work_is_gated_and_merged(org):
     o.run()
     assert o.store.get_task(t.id).status == "completed"
     assert show(o, "integration", BE) == "migration = 1"                       # actually merged
+
+
+def test_dept_tests_charges_only_new_failures(org):
+    o, _ = org
+    script = ("python3 -c \"import os,sys; f=os.path.exists('app/backend/broken.flag'); "
+              "print('FAILED tests/test_a.py::test_old - boom'); "
+              "print('FAILED tests/test_b.py::test_new - boom') if f else None; sys.exit(1)\"")
+    o.policy["dept_tests"] = [{"department": "backend", "command": script}]
+    t = add(o)
+    t.branch = f"dept/backend/{t.id}"; o.store.save_task(t)
+    wt = o.git.worktree(t.id, t.branch)
+    out = o.gates.gate_dept_tests(o.store.get_task(t.id), wt, 1)
+    assert out.decision == "PASS" and "pre-existing" in out.notes                # test_old fails on integration too
+    assert any(x.title.startswith("Fix failing tests on integration (backend)") for x in o.store.tasks())
+    (wt / "app/backend").mkdir(parents=True, exist_ok=True); (wt / "app/backend/broken.flag").write_text("x")
+    out = o.gates.gate_dept_tests(o.store.get_task(t.id), wt, 1)
+    assert out.decision == "FAIL" and "tests/test_b.py::test_new" in out.notes   # new failure is charged
+    o.gates.gate_dept_tests(o.store.get_task(t.id), wt, 1)
+    assert len([x for x in o.store.tasks() if x.title.startswith("Fix failing tests")]) == 1
