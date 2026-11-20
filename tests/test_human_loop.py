@@ -436,3 +436,24 @@ def test_dept_tests_charges_only_new_failures(org):
     assert out.decision == "FAIL" and "tests/test_b.py::test_new" in out.notes   # new failure is charged
     o.gates.gate_dept_tests(o.store.get_task(t.id), wt, 1)
     assert len([x for x in o.store.tasks() if x.title.startswith("Fix failing tests")]) == 1
+
+
+def test_ci_failure_in_other_departments_files_creates_fix_task_and_waits(org, monkeypatch):
+    o, mock = org
+    o.git.commit_system_files({"app/frontend/src/api/schema.d.ts": "export {}\n"}, "seed")
+    o.prs.enabled = True; o.prs._repo = "x/y"
+    log = "frontend: failure — check:api\n--- a/app/frontend/src/api/schema.d.ts\n+++ b/app/frontend/src/api/schema.d.ts"
+    monkeypatch.setattr(o.prs, "ci_status", lambda sha, timeout_sec, poll_sec=20:
+                        ("FAIL", log) if sha != o.git.sha(o.git.int_ref) else ("PASS", "ok"))
+    monkeypatch.setattr(o, "push_branch", lambda b: None)
+    o.policy["gates"]["medium"] = ["ci"]
+    mock.on(lambda c: c.purpose == "work" and c.department == "devops",
+            lambda c: (write(c, ".github/workflows/project-frontend.yml", "on: push\n"), done())[1])
+    t = add(o, department="devops", title="Frontend CI job", risk="medium")
+    o.human["merge_approval"] = "auto"; o.human["review_level"] = "critical"
+    o.policy["risk_rules"] = []
+    o.run_task(t.id)
+    t = o.store.get_task(t.id)
+    fix = [x for x in o.store.tasks(department="frontend") if x.title.startswith("Fix CI failures")]
+    assert fix and fix[0].id in t.depends_on and t.status == "backlog" and t.attempts == 0
+    assert "app/frontend/src/api/schema.d.ts" in fix[0].description

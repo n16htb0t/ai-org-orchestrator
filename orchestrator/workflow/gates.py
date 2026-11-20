@@ -28,6 +28,7 @@ class GateOutcome:
     reviewer: str
     notes: str
     issues: list[dict]
+    waits_for: list = None          # tasks created for other departments; the owner waits instead of failing
 
     @property
     def passed(self) -> bool:
@@ -264,9 +265,53 @@ class GatePipeline:
                 return GateOutcome("ci", "SKIPPED", "github-actions",
                                    "same checks already fail on integration (pre-existing, not caused by this task):\n"
                                    + details[-1500:], [])
+        if decision == "FAIL":
+            routed = self.route_foreign_failures(task, details, "CI")
+            if routed:
+                return GateOutcome("ci", "WAITING", "github-actions",
+                                   f"CI fails only in files other departments own; fix tasks {routed} created and this "
+                                   f"task waits for them.\n{details[-1500:]}", [], waits_for=routed)
         issues = [] if decision != "FAIL" else [{"severity": "P1", "title": "CI checks failed on the task branch",
                                                   "detail": details[-3000:]}]
         return GateOutcome("ci", decision, "github-actions", details[-3000:], issues)
+
+    def route_foreign_failures(self, task: Task, log: str, source: str) -> list[str]:
+        """If a failure log only names files the task's department cannot write, open one fix task per owning
+        department and return their ids (the caller makes the task wait). Returns [] when the task could fix it."""
+        import re as _re
+        repo_files = set(self.o.git.run("ls-tree", "-r", "--name-only", self.o.git.int_ref, check=False).splitlines())
+        found = set()
+        for m in _re.finditer(r"([A-Za-z0-9_.\-]+(?:/[A-Za-z0-9_.\-]+)+\.[A-Za-z0-9]+)", log):
+            cand = m.group(1).lstrip("./").removeprefix("a/").removeprefix("b/")
+            if cand in repo_files:
+                found.add(cand)
+            else:   # tool output relative to a sub-folder (e.g. ruff in app/backend): unique suffix match
+                hits = [f for f in repo_files if f.endswith("/" + cand)]
+                if len(hits) == 1:
+                    found.add(hits[0])
+        found = {f for f in found if not f.startswith(".github/")}
+        if not found or any(self.o.perm.can_write(task.department, f) for f in found):
+            return []
+        by: dict[str, list[str]] = {}
+        for f in sorted(found):
+            owners = self.o.perm.owner_of(f) or ([self.o.perm.default_owner] if self.o.perm.default_owner else [])
+            if owners:
+                by.setdefault(owners[0], []).append(f)
+        ids = []
+        for dept, files in by.items():
+            title = f"Fix {source} failures in {dept} files blocking {task.id}"[:160]
+            existing = next((t for t in self.o.store.tasks(department=dept) if t.title == title
+                             and t.status not in ("completed", "cancelled", "failed")), None)
+            t = existing or self.o.create_task(
+                actor="orchestrator", title=title, department=dept, stage="maintenance", risk="medium", complexity=2,
+                priority=max(0, task.priority - 5), milestone=task.milestone,
+                description=(f"{source} for task {task.id} ({task.title}) fails in files your department owns. Fix the root "
+                             f"cause; do not weaken checks.\nFiles: {', '.join(files)}\nLog excerpt:\n{log[-2500:]}"),
+                acceptance=[f"The {source} check passes for these files", "No check was disabled or weakened"],
+                result={"paths": files})
+            if t:
+                ids.append(t.id)
+        return ids
 
     def gate_human(self, task, wt, attempt):
         subject = f"{task.id}#{attempt}"

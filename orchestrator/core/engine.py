@@ -760,6 +760,13 @@ class Orchestrator:
             self.store.save_task(task)
             self.store.set_status(task, "blocked", reason="awaiting human approval", gate="human")
             return
+        if last and last.decision == "WAITING" and last.waits_for:
+            task.depends_on = list(dict.fromkeys(task.depends_on + last.waits_for))
+            task.attempts = max(0, task.attempts - 1)        # not this task's failure
+            task.feedback.append(f"Paused until {', '.join(last.waits_for)} fix failures in other departments' files.")
+            self.store.save_task(task)
+            self.store.set_status(task, "backlog", reason=f"waits for {', '.join(last.waits_for)}")
+            return
         if last and not last.passed:
             issues = "\n".join(f"- [{i.get('severity')}] {i.get('title')}: {str(i.get('detail', ''))[:400]}"
                                for i in last.issues[:12])
