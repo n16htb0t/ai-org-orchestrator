@@ -305,6 +305,28 @@ class Orchestrator:
         for r in self.store.q("SELECT id FROM runs WHERE status='running'"):
             self.store.end_run(r["id"], False, "interrupted by restart")
         self.kill_orphan_agents()
+        self.remove_stale_check_containers()
+
+    def remove_stale_check_containers(self) -> None:
+        """Department checks start throwaway containers (orchverify*/orchdb*); a crash or reboot can leave them
+        behind (and restart policies bring them back). Nothing is running checks during recovery, so remove them."""
+        if not shutil.which("docker"):
+            return
+        try:
+            names = subprocess.run(["docker", "ps", "-a", "--format", "{{.Names}}"], capture_output=True, text=True,
+                                   timeout=30).stdout.split()
+            stale = [n for n in names if n.startswith(("orchverify", "orchdb"))]
+            if stale:
+                subprocess.run(["docker", "rm", "-f", *stale], capture_output=True, timeout=120)
+                for kind in ("volume", "network"):
+                    ls = subprocess.run(["docker", kind, "ls", "-q" if kind == "volume" else "--format={{.Name}}"],
+                                        capture_output=True, text=True, timeout=30).stdout.split()
+                    left = [x for x in ls if x.startswith("orchverify")]
+                    if left:
+                        subprocess.run(["docker", kind, "rm", *left], capture_output=True, timeout=60)
+                self.store.event("stale_containers_removed", None, "orchestrator", names=stale[:20])
+        except (subprocess.SubprocessError, OSError):
+            pass
 
     def kill_orphan_agents(self) -> None:
         """Agents left over from a crashed orchestrator would keep editing worktrees we are about to reuse."""
