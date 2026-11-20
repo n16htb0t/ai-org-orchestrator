@@ -1164,7 +1164,11 @@ class Orchestrator:
             return p
         task_id = None
         if accept and not p["title"].lower().startswith("open question"):
-            t = self.create_task(actor=by, title=p["title"][:160], department=department or p["department"],
+            target = department or p["department"]
+            src = self.layout.src if hasattr(self, "layout") else self.policy["project"]["source_root"]
+            if not department and not self.perm.can_write(target, f"{src}/__probe__.py") and self.perm.default_owner:
+                target = self.perm.default_owner      # proposer can't build it: the default code owner's lead decomposes
+            t = self.create_task(actor=by, title=p["title"][:160], department=target, complexity=4,
                                  description=f"Accepted proposal {pid}.\nProblem: {p['problem']}\n"
                                              f"Recommendation: {p['recommendation']}\nEvidence: {p['evidence']}",
                                  stage="maintenance", risk="medium",

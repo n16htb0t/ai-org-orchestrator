@@ -207,3 +207,12 @@ def test_department_checks_run_sandboxed(org):
     argv = o.gates.sandboxed("backend", "pytest -q", wt)
     assert argv[0] == "bwrap" and "/run/docker.sock" in " ".join(argv)
     assert "/run/docker.sock" not in " ".join(o.gates.sandboxed("backend", "docker run x", wt))
+
+
+def test_accepted_proposal_from_non_code_department_goes_to_code_owner(org):
+    o, _ = org
+    pid = o.store.add_proposal("competitive-intelligence", None, {"title": "Reuse OSS: Apprise", "problem": "p",
+                                                                  "recommendation": "r"})
+    p = o.decide_proposal(pid, True, "human:You")
+    t = o.store.get_task(p["task_created"])
+    assert t.department == "backend" and t.complexity >= 4          # lead decomposes; other depts via requests
