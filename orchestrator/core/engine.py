@@ -357,6 +357,26 @@ class Orchestrator:
             self.store.set_status(task, "rejected", reason=reason)
             self.store.set_status(task, "assigned", reason="returned to owning department")
 
+    def _requests_from_blockers(self, task: Task, out: dict) -> list[str]:
+        """An agent blocked on files another department owns but filed no request: file it for them."""
+        text = " ".join(out.get("blockers", [])) + " " + str(out.get("summary", ""))
+        files = self.git.run("ls-tree", "-r", "--name-only", self.git.int_ref, check=False).splitlines()
+        owners: dict[str, list[str]] = {}
+        for tok in set(re.findall(r"[A-Za-z0-9_.\-]+(?:/[A-Za-z0-9_.\-]*)+", text)):
+            tok = tok.strip("./")
+            match = [f for f in files if f == tok or f.startswith(tok.rstrip("/") + "/") or f.endswith("/" + tok.rstrip("/"))
+                     or ("/" + tok.rstrip("/") + "/") in ("/" + f)]
+            for f in match[:20]:
+                for d in self.perm.owner_of(f):
+                    if d != task.department:
+                        owners.setdefault(d, []).append(tok)
+                        break
+        reqs = [{"to_department": d, "title": f"Unblock {task.id}: {task.title}"[:150],
+                 "description": f"{task.department} is blocked on files you own ({', '.join(sorted(set(toks))[:6])}).\n"
+                                f"Blocker: {' '.join(out.get('blockers', []))[:1500]}", "blocking": True}
+                for d, toks in owners.items()]
+        return self._spawn_requests(task, reqs[:3], blocking_only=True) if reqs else []
+
     def _spawn_requests(self, task: Task, requests: list[dict], blocking_only: bool = False) -> list[str]:
         ids = []
         for r in requests[:4]:
@@ -727,6 +747,8 @@ class Orchestrator:
                 other = self.store.get_task(tid)
                 if other and other.status not in ("completed", "cancelled", "failed"):
                     dep_ids.append(tid)
+            if not dep_ids:
+                dep_ids += self._requests_from_blockers(task, out)
             task.result["blockers"] = out.get("blockers", [])
             task.attempts -= 1  # being blocked on others is not a failed attempt
             if dep_ids:

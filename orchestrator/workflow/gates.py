@@ -108,6 +108,7 @@ class GatePipeline:
                                    timeout=1200)
             except subprocess.TimeoutExpired:
                 return GateOutcome("dept_tests", "FAIL", "orchestrator", f"timeout: {cmd}", [])
+            log_file = self._save_log(task, attempt, "dept_tests", cmd, p.stdout, p.stderr)
             # progress/noise goes to stderr; keep results (stdout) last so they survive truncation
             tail = (p.stderr[-1200:] + "\n--- stdout ---\n" + p.stdout[-2400:]) if p.returncode == 0 else (p.stdout + p.stderr)[-2500:]
             if p.returncode != 0:
@@ -120,13 +121,23 @@ class GatePipeline:
                                  f"integration; a fix task exists)\n{tail[-1500:]}")
                     continue
                 new_fail = sorted(mine - (base or set())) if mine else []
-                detail = (f"New failures caused by this change: {', '.join(new_fail[:15])}\n" if new_fail else "") + tail
+                detail = (f"New failures caused by this change: {', '.join(new_fail[:15])}\n" if new_fail else "") + \
+                    f"Full log: {log_file}\n" + tail
                 return GateOutcome("dept_tests", "FAIL", "orchestrator", f"$ {cmd}\nexit {p.returncode}\n{detail}",
                                    [{"severity": "P1", "title": "Department test suite fails", "detail": detail,
                                      "steps": cmd, "expected": "exit 0", "actual": f"exit {p.returncode}"}])
             notes.append(f"$ {cmd} -> ok\n{tail[-2400:]}")
         return GateOutcome("dept_tests", "PASS" if any("-> ok" in n or "pre-existing" in n for n in notes) else "SKIPPED",
                            "orchestrator", "\n".join(notes), [])
+
+    def _save_log(self, task: Task, attempt: int, gate: str, cmd: str, out: str, err: str) -> str:
+        """Keep the complete check output (prompts only carry a tail); agents can Read this path."""
+        base = getattr(self.o, "state_dir", self.o.repo / ".orch")
+        d = Path(base) / "logs" / task.id
+        d.mkdir(parents=True, exist_ok=True)
+        f = d / f"{gate}-a{attempt}.log"
+        f.write_text(f"$ {cmd}\n--- stdout ---\n{out}\n--- stderr ---\n{err}\n")
+        return str(f)
 
     def sandboxed(self, department: str, cmd: str, cwd: Path) -> list[str]:
         """Department checks execute code agents wrote (tests, scripts): run them in the agents' OS sandbox. Writes only

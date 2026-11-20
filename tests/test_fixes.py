@@ -229,3 +229,26 @@ def test_rerouted_task_branch_is_renamed(org):
     t = o.store.get_task(t.id)
     assert t.branch == f"dept/api/{t.id}" and t.status == "completed"
     assert not o.git.branch_exists(f"dept/backend/{t.id}")
+
+
+def test_blocker_naming_other_departments_files_files_a_request(org):
+    o, mock = org
+    o.git.commit_system_files({"app/backend/alembic/versions/0004_x.py": "x\n"}, "seed")
+    n = {"i": 0}
+
+    def w(c):
+        if c.department == "data-engineering":
+            write(c, "app/backend/alembic/versions/0005_alerting.py", "rev = '0005'\n")
+            return done()
+        n["i"] += 1
+        if n["i"] == 1:
+            return {"status": "blocked", "summary": "need migration", "files_changed": [],
+                    "blockers": ["alembic/ is outside backend's write scope, so migration 0005 must be installed by its owner"]}
+        write(c, BE)
+        return done()
+    mock.on(lambda c: c.purpose == "work", w)
+    t = add(o, title="Alerting pipeline")
+    o.run()
+    t = o.store.get_task(t.id)
+    reqs = [x for x in o.store.tasks(department="data-engineering") if x.title.startswith("Unblock")]
+    assert reqs and reqs[0].id in t.depends_on and t.status == "completed"
