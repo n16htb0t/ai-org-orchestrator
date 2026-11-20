@@ -216,3 +216,16 @@ def test_accepted_proposal_from_non_code_department_goes_to_code_owner(org):
     p = o.decide_proposal(pid, True, "human:You")
     t = o.store.get_task(p["task_created"])
     assert t.department == "backend" and t.complexity >= 4          # lead decomposes; other depts via requests
+
+
+def test_rerouted_task_branch_is_renamed(org):
+    o, mock = org
+    mock.on(lambda c: c.purpose == "work",
+            lambda c: (write(c, ".ai-org/shared/contracts/openapi.yaml", "openapi: 3.1.0\n"), done())[1])
+    t = add(o, department="api", title="Contract update")
+    t.branch = f"dept/backend/{t.id}"; o.store.save_task(t)
+    o.git.worktree(t.id, t.branch)
+    o.run()
+    t = o.store.get_task(t.id)
+    assert t.branch == f"dept/api/{t.id}" and t.status == "completed"
+    assert not o.git.branch_exists(f"dept/backend/{t.id}")

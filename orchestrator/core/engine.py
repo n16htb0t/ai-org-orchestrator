@@ -647,7 +647,16 @@ class Orchestrator:
             return
         task.attempts += 1
         attempt = task.attempts
-        task.branch = task.branch or f"dept/{task.department}/{task.id}"
+        want = f"dept/{task.department}/{task.id}"
+        if task.branch and task.branch != want and task.branch.startswith("dept/"):
+            # re-routed to another department: the branch name tells CI whose rules apply, so rename it
+            self.git.remove_worktree(task.id)
+            if self.git.branch_exists(task.branch):
+                self.git.run("branch", "-m", task.branch, want, check=False)
+            self.store.event("branch_renamed", task.id, "orchestrator", old=task.branch, new=want)
+            task.result.pop("pr", None); task.result.pop("pr_number", None)
+            task.branch = want
+        task.branch = task.branch or want
         self.store.set_status(task, "in_progress", attempt=attempt)
         wt = self.git.worktree(task.id, task.branch)
         agent = self.registry.pick_agent(d.id, task.agent, f"{task.title} {task.description}")
