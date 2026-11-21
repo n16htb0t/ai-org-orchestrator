@@ -252,3 +252,13 @@ def test_blocker_naming_other_departments_files_files_a_request(org):
     t = o.store.get_task(t.id)
     reqs = [x for x in o.store.tasks(department="data-engineering") if x.title.startswith("Unblock")]
     assert reqs and reqs[0].id in t.depends_on and t.status == "completed"
+
+
+def test_failure_excerpts_pick_the_assertion_lines():
+    from orchestrator.workflow.gates import failure_excerpts
+    out = ("____ test_other ____\nE assert 1 == 2\n"
+           "____ test_fanout ____\n\n    def test_fanout():\n>       assert len(r) == 2\n"
+           "E       assert 0 == 2\nE        +  where 0 = len([])\ntests/x.py:42: AssertionError\n"
+           "===== short test summary info =====\nFAILED tests/x.py::test_fanout\n")
+    ex = failure_excerpts(out, ["tests/x.py::test_fanout"])
+    assert "assert 0 == 2" in ex and "tests/x.py:42" in ex and "1 == 2" not in ex

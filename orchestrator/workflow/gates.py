@@ -127,9 +127,14 @@ class GatePipeline:
                                  f"integration; a fix task exists)\n{tail[-1500:]}")
                     continue
                 new_fail = sorted(mine - (base or set())) if mine else []
-                detail = (f"New failures caused by this change: {', '.join(new_fail[:15])}\n" if new_fail else "") + \
-                    f"Full log: {log_file}\n" + tail
-                return GateOutcome("dept_tests", "FAIL", "orchestrator", f"$ {cmd}\nexit {p.returncode}\n{detail}",
+                excerpt = failure_excerpts(p.stdout + p.stderr, new_fail[:4]) if new_fail else ""
+                old_n = len(mine & (base or set())) if mine else 0
+                # what the agent needs first: which tests broke and their assertion lines; the command goes last
+                detail = ((f"New failures caused by this change: {', '.join(new_fail[:15])}\n" if new_fail else "") +
+                          (f"{excerpt}\n" if excerpt else "") +
+                          (f"({old_n} other failing test(s) also fail on integration: not yours, ignore them)\n" if old_n else "") +
+                          f"Full log: {log_file}\n" + ("" if excerpt else tail))
+                return GateOutcome("dept_tests", "FAIL", "orchestrator", f"{detail}\nexit {p.returncode} of: {cmd[:600]}",
                                    [{"severity": "P1", "title": "Department test suite fails", "detail": detail,
                                      "steps": cmd, "expected": "exit 0", "actual": f"exit {p.returncode}"}])
             notes.append(f"$ {cmd} -> ok\n{tail[-2400:]}")
@@ -365,3 +370,22 @@ class GatePipeline:
         tampered = [p for p in after if p and not matches(p, gate_globs)]
         if tampered:
             raise GateBypassError(f"{task.id}: implementation changed after gating: {tampered}")
+
+
+def failure_excerpts(output: str, tests: list[str], max_lines: int = 25) -> str:
+    """The pytest failure block (source location + E assertion lines) for each named test."""
+    lines, out = output.splitlines(), []
+    for tid in tests:
+        name = tid.split("::")[-1]
+        start = next((i for i, l in enumerate(lines) if re.match(r"^_{3,} .*" + re.escape(name), l)), None)
+        if start is None:
+            continue
+        block = []
+        for l in lines[start + 1:]:
+            if re.match(r"^(_{3,} |={3,} )", l):
+                break
+            if l.startswith("E ") or (re.match(r"^\S+\.py:\d+:", l) and "/lib/python" not in l and "site-packages" not in l):
+                block.append(l)
+        if block:
+            out.append(f"--- {tid}\n" + "\n".join(block[-max_lines:]))
+    return "\n".join(out)
