@@ -1,6 +1,7 @@
 """Human-in-the-loop, memory, skills, org design, supervision, conflicts, GitHub commands."""
 import json
 import time
+from pathlib import Path
 
 from orchestrator.core.models import AgentResult
 
@@ -457,3 +458,47 @@ def test_ci_failure_in_other_departments_files_creates_fix_task_and_waits(org, m
     fix = [x for x in o.store.tasks(department="frontend") if x.title.startswith("Fix CI failures")]
     assert fix and fix[0].id in t.depends_on and t.status == "backlog" and t.attempts == 0
     assert "app/frontend/src/api/schema.d.ts" in fix[0].description
+
+
+MIG = "app/backend/alembic/versions/0005_x.py"
+MODELS = "app/backend/app/models/tables.py"
+
+
+def test_mutual_blockers_are_bundled_and_merged_together(org):
+    """Models (backend) and their migration (data-engineering) need each other: no deadlock, one combined merge."""
+    o, mock = org
+    models = add(o, title="ORM models for 0005")
+    mig = add(o, title="Migration 0005", department="data-engineering")
+    models.depends_on = [mig.id]; o.store.save_task(models)        # models wait for the migration ...
+    seen = {}
+
+    def w(c):
+        if c.department == "data-engineering":
+            write(c, MIG, "rev = '0005'\n")
+            # ... and the migration agent says it needs the models first: waiting back would deadlock
+            return {"status": "blocked", "summary": "alembic check needs the models", "files_changed": [],
+                    "blockers": [f"land {models.id} first, alembic check fails without its models"]}
+        seen["mig_in_backend_branch"] = (Path(c.cwd) / MIG).exists()
+        write(c, MODELS, "class Post: ...\n")
+        return done()
+    mock.on(lambda c: c.purpose == "work", w)
+    o.run()
+    models, mig = o.store.get_task(models.id), o.store.get_task(mig.id)
+    assert models.status == "completed" and mig.status == "completed"
+    carrier = mig if mig.result.get("bundled") else models
+    assert carrier.result.get("bundled")
+    assert show(o, "integration", MIG) == "rev = '0005'" and show(o, "integration", MODELS) == "class Post: ..."
+    assert any(e["type"] == "bundled" for e in o.store.q("SELECT type FROM events"))
+
+
+def test_recovery_breaks_existing_dependency_cycles(org):
+    o, mock = org
+    a = add(o, title="Models")
+    b = add(o, title="Migration", department="data-engineering", depth=2)
+    a.depends_on = [b.id]; o.store.save_task(a)
+    b.depends_on = [a.id]; o.store.save_task(b)
+    assert o._find_cycle()
+    o.recover()
+    assert not o._find_cycle()
+    b = o.store.get_task(b.id)
+    assert b.result.get("bundled") == [a.id] and a.id not in b.depends_on       # deepest task carries the other

@@ -17,7 +17,7 @@ from ..communication.board import Board
 from ..context.context import ContextBuilder
 from ..core.errors import BudgetExceeded, GateBypassError, QuotaPause, SelfApprovalError, TaskStopped
 from ..core.models import STAGES, TERMINAL, AgentResult, Task, new_id
-from ..gitops.git import Git, GitError
+from ..gitops.git import ORCH_IDENTITY, Git, GitError
 from ..permissions.permissions import PermissionManager
 from ..providers.base import AgentCall, Provider, get_provider
 from ..registry.registry import Agent, Department, Registry
@@ -306,6 +306,7 @@ class Orchestrator:
             self.store.end_run(r["id"], False, "interrupted by restart")
         self.kill_orphan_agents()
         self.remove_stale_check_containers()
+        self.repair_dependency_cycles()
 
     def remove_stale_check_containers(self) -> None:
         """Department checks start throwaway containers (orchverify*/orchdb*); a crash or reboot can leave them
@@ -396,6 +397,104 @@ class Orchestrator:
                 ids.append(t.id)
                 self.store.add_message(task.department, to, "change_request", task.id, r)
         return ids
+
+    # ------------------------------------------------------------ co-changes (dependency cycles)
+    def _open(self, tid: str) -> Task | None:
+        t = self.store.get_task(tid)
+        return t if t and t.status not in ("completed", "cancelled", "failed") else None
+
+    def _reaches(self, start: str, target: str) -> bool:
+        """True if open task `start` waits, directly or transitively, on `target`."""
+        seen, stack = set(), [start]
+        while stack:
+            cur = stack.pop()
+            if cur == target:
+                return True
+            if cur in seen:
+                continue
+            seen.add(cur)
+            t = self._open(cur)
+            if t:
+                stack.extend(d for d in t.depends_on if self._open(d))
+        return False
+
+    def _bundle(self, carrier: Task, partners: list[str], reason: str) -> None:
+        """Two departments' changes that only work together (e.g. ORM models + their migration) would wait on each
+        other forever. The carrier takes the partners' branch commits, is gated once on the combined change and,
+        when it merges, the partners complete with it. Each department still only writes its own files."""
+        partners = [p for p in dict.fromkeys(partners) if p != carrier.id]
+        if not partners:
+            return
+        bundled = carrier.result.setdefault("bundled", [])
+        bundled += [p for p in partners if p not in bundled]
+        carrier.depends_on = [d for d in carrier.depends_on if d not in partners]
+        carrier.feedback.append(
+            f"Your change and {', '.join(partners)} only work together, so their committed work is merged into your "
+            "branch and everything is gated and merged as one change. Keep their changes as they are (you may not edit "
+            "files outside your workspace); finish your own part so the combined change passes.")
+        self.store.save_task(carrier)
+        self.store.event("bundled", carrier.id, "orchestrator", partners=partners, reason=reason[:300])
+
+    def _merge_bundled(self, task: Task, wt: Path) -> None:
+        for pid in task.result.get("bundled", []):
+            p = self.store.get_task(pid)
+            if not p or not p.branch or not self.git.branch_exists(p.branch) or p.status == "completed":
+                continue
+            r = subprocess.run(["git", *ORCH_IDENTITY, "merge", "--no-edit", "-m", f"{task.id}: bundle {pid} ({p.department})",
+                                f"refs/heads/{p.branch}"], cwd=wt, capture_output=True, text=True)
+            if r.returncode != 0:
+                self.git.run("merge", "--abort", cwd=wt, check=False)
+                task.feedback.append(f"Could not merge the bundled branch of {pid} automatically (conflict): "
+                                     f"{(r.stdout + r.stderr)[-600:]}")
+                self.store.event("bundle_merge_conflict", task.id, "orchestrator", partner=pid)
+
+    def _complete_bundled(self, task: Task, sha: str) -> None:
+        stack = list(task.result.get("bundled", []))
+        while stack:
+            p = self._open(stack.pop())
+            if not p:
+                continue
+            stack += p.result.get("bundled", [])
+            self.store.set_status(p, "completed", commit=sha, reason=f"merged together with {task.id}")
+            self.store.event("integrated_with", p.id, "orchestrator", carrier=task.id, commit=sha)
+            try:
+                self.prs.integrated(p, sha)
+            except Exception:   # noqa: BLE001 - a GitHub hiccup must not undo a merge
+                pass
+            self.git.remove_worktree(p.id)
+
+    def repair_dependency_cycles(self) -> int:
+        """Break wait-for cycles left by older runs: the deepest task in each cycle carries the others."""
+        fixed = 0
+        for _ in range(100):
+            cycle = self._find_cycle()
+            if not cycle:
+                break
+            by = {i: self.store.get_task(i) for i in cycle}
+            carrier = max(cycle, key=lambda i: (by[i].depth, bool(self.git.branch_diff_paths(by[i].branch))
+                                                 if by[i].branch else False, i))
+            self._bundle(by[carrier], [i for i in cycle if i != carrier], "dependency cycle found on recovery")
+            fixed += 1
+        return fixed
+
+    def _find_cycle(self) -> list[str]:
+        tasks = {t.id: t for t in self.store.tasks() if t.status not in ("completed", "cancelled", "failed")}
+        color: dict[str, int] = {}
+        for root in tasks:
+            if color.get(root):
+                continue
+            path, stack = [], [(root, iter(tasks[root].depends_on))]
+            color[root] = 1; path.append(root)
+            while stack:
+                node, it = stack[-1]
+                nxt = next((d for d in it if d in tasks), None)
+                if nxt is None:
+                    color[node] = 2; path.pop(); stack.pop()
+                elif color.get(nxt) == 1:
+                    return path[path.index(nxt):]
+                elif not color.get(nxt):
+                    color[nxt] = 1; path.append(nxt); stack.append((nxt, iter(tasks[nxt].depends_on)))
+        return []
 
     # ---------------------------------------------------------------- execution
     def execute(self, task: Task) -> None:
@@ -679,6 +778,7 @@ class Orchestrator:
         task.branch = task.branch or want
         self.store.set_status(task, "in_progress", attempt=attempt)
         wt = self.git.worktree(task.id, task.branch)
+        self._merge_bundled(task, wt)
         agent = self.registry.pick_agent(d.id, task.agent, f"{task.title} {task.description}")
         task.agent = agent.id
         if not self.resolve_conflicts(task, wt, agent, d):
@@ -743,10 +843,26 @@ class Orchestrator:
             dep_ids = self._spawn_requests(task, out.get("requests") or [], blocking_only=True)
             # blockers that name existing unfinished tasks become dependencies (wait instead of escalating)
             named = set(re.findall(r"\bT-[0-9a-f]{8}\b", " ".join(out.get("blockers", [])) + " " + out.get("summary", "")))
+            partners = []
             for tid in sorted(named - {task.id} - set(task.depends_on)):
                 other = self.store.get_task(tid)
                 if other and other.status not in ("completed", "cancelled", "failed"):
-                    dep_ids.append(tid)
+                    if tid in task.result.get("bundled", []):
+                        continue        # already carried by this task: blocked on it again is a real blocker
+                    # the other task already waits on this one: waiting back would deadlock both -> co-change
+                    (partners if self._reaches(tid, task.id) else dep_ids).append(tid)
+            if partners and not dep_ids:
+                # this task did its part and waits; the other side still has work to do, so it carries this one
+                task.result["blockers"] = out.get("blockers", [])
+                task.attempts -= 1
+                self.git.commit_all(wt, f"{task.id}: work in progress (bundled into {', '.join(partners)})", agent.display)
+                for pid in partners:
+                    self._bundle(self.store.get_task(pid), [task.id], " ".join(out.get("blockers", []))[:300])
+                task.depends_on = list(dict.fromkeys(task.depends_on + partners))
+                self.store.save_task(task)
+                self.store.set_status(task, "backlog", reason=f"merges together with {', '.join(partners)}")
+                self.repair_dependency_cycles()
+                return
             if not dep_ids:
                 dep_ids += self._requests_from_blockers(task, out)
             task.result["blockers"] = out.get("blockers", [])
@@ -792,7 +908,8 @@ class Orchestrator:
             self.store.set_status(task, "blocked", reason="awaiting human approval", gate="human")
             return
         if last and last.decision == "WAITING" and last.waits_for:
-            task.depends_on = list(dict.fromkeys(task.depends_on + last.waits_for))
+            task.depends_on = list(dict.fromkeys(task.depends_on + [w for w in last.waits_for
+                                                                     if not self._reaches(w, task.id)]))
             task.attempts = max(0, task.attempts - 1)        # not this task's failure
             task.feedback.append(f"Paused until {', '.join(last.waits_for)} fix failures in other departments' files.")
             self.store.save_task(task)
@@ -860,6 +977,7 @@ class Orchestrator:
             aid = self.store.request_approval("vision", "PROJECT_VISION.md", "approved through discovery human gate")
             self.store.decide_approval(aid, True, "human-gate", f"via {task.id}")
         self.store.set_status(task, "completed", commit=sha)
+        self._complete_bundled(task, sha)
         self.prs.integrated(task, sha)
         for row in self.store.q("SELECT id FROM defects WHERE task_id=? AND status='fixed'", (task.id,)):
             self.prs.close_ticket(row["id"], "Fixed and verified by the QA gate; merged.")
