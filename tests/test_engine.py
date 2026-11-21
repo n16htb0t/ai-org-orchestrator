@@ -351,3 +351,25 @@ def test_claude_cli_classifies_offline_errors_as_network():
     assert is_network_error("API Error: Can't reach the API server — check your internet or DNS (EAI_AGAIN)")
     assert is_network_error("getaddrinfo ENOTFOUND api.anthropic.com")
     assert not is_network_error("overloaded_error 529")
+
+
+def test_request_to_wrong_department_is_rerouted_to_file_owner(org):
+    o, mock = org
+    n = {"i": 0}
+
+    def be(c):
+        n["i"] += 1
+        if n["i"] == 1:
+            return {"status": "blocked", "summary": "need contract", "files_changed": [], "blockers": ["contract"],
+                    "requests": [{"to_department": "qa", "title": "Update .ai-org/shared/contracts/openapi.yaml",
+                                  "description": "add /columns to .ai-org/shared/contracts/openapi.yaml", "blocking": True}]}
+        write(c, BE)
+        return done()
+    mock.on(is_work("backend"), be)
+    mock.on(is_work("api"), lambda c: (write(c, ".ai-org/shared/contracts/openapi.yaml", "openapi: 3.1.0\n"), done())[1])
+    t = add(o)
+    o.run()
+    reqs = [x for x in o.store.tasks() if x.title.startswith("Update .ai-org/shared/contracts")]
+    assert len(reqs) == 1 and reqs[0].department == "api" and reqs[0].status == "completed"
+    assert o.store.get_task(t.id).status == "completed"
+    assert o.store.q("SELECT 1 FROM events WHERE type='request_rerouted'")

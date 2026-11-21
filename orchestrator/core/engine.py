@@ -385,7 +385,7 @@ class Orchestrator:
         files = self.git.run("ls-tree", "-r", "--name-only", self.git.int_ref, check=False).splitlines()
         owners: dict[str, list[str]] = {}
         for tok in set(re.findall(r"[A-Za-z0-9_.\-]+(?:/[A-Za-z0-9_.\-]*)+", text)):
-            tok = tok.strip("./")
+            tok = tok.removeprefix("./").rstrip("./")
             match = [f for f in files if f == tok or f.startswith(tok.rstrip("/") + "/") or f.endswith("/" + tok.rstrip("/"))
                      or ("/" + tok.rstrip("/") + "/") in ("/" + f)]
             for f in match[:20]:
@@ -405,6 +405,11 @@ class Orchestrator:
             if blocking_only and not r.get("blocking", True):
                 continue
             to = r.get("to_department", "")
+            owner = self._owner_of_named_files(f"{r.get('title', '')} {r.get('description', '')}", task.department)
+            if owner and owner != to:
+                # agents guess ownership wrong (e.g. "QA owns app/tests/integration"): send it to the real owner
+                self.store.event("request_rerouted", task.id, task.department, requested=to, owner=owner)
+                to = owner
             if to not in self.registry.departments or to == task.department:
                 continue
             if task.depth >= int(self.ex["max_delegation_depth"]) + 1:
@@ -418,6 +423,15 @@ class Orchestrator:
                 ids.append(t.id)
                 self.store.add_message(task.department, to, "change_request", task.id, r)
         return ids
+
+    def _owner_of_named_files(self, text: str, exclude: str) -> str | None:
+        """The department owning the files a request names, when they all share one owner (else None)."""
+        owners: set[str] = set()
+        for tok in set(re.findall(r"[A-Za-z0-9_.\-]+(?:/[A-Za-z0-9_.\-]+)+\.[A-Za-z0-9]+", text)):
+            found = [d for d in self.perm.owner_of(tok.removeprefix("./").rstrip("/")) if d != exclude]
+            if found:
+                owners.add(found[0])
+        return owners.pop() if len(owners) == 1 else None
 
     # ------------------------------------------------------------ question triage
     def triage_question(self, task: Task, asker: Agent, d: Department, wt: Path, q: dict) -> tuple[dict, bool]:
