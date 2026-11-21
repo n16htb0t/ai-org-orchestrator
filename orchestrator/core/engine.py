@@ -398,6 +398,45 @@ class Orchestrator:
                 self.store.add_message(task.department, to, "change_request", task.id, r)
         return ids
 
+    # ------------------------------------------------------------ question triage
+    def triage_question(self, task: Task, asker: Agent, d: Department, wt: Path, q: dict) -> tuple[dict, bool]:
+        """A senior lead screens each agent question: technical ones are answered here (no human round trip);
+        genuine owner decisions go to the human rewritten with context, options and a recommendation.
+        Returns (question for the human, answered_by_lead)."""
+        if not self.human.get("question_triage", True):
+            return q, False
+        lead = d.lead or asker
+        before = set(self.git.changed_paths(wt))
+        prompt = self.ctx.build(task, wt, d.write) + "\n\n" + prompts.render(
+            prompts.QUESTION_TRIAGE_TAIL, self.layout, asker=asker.display, task_id=task.id, title=task.title,
+            question=str(q.get("question", ""))[:1000], context=str(q.get("context", ""))[:1500] or "(none)",
+            options=", ".join(q.get("options") or []) or "(none)", spec_where=self.layout.spec_where)
+        try:
+            res = self.call_agent(task, lead, d, "question_triage", prompt, schemas.TRIAGE, wt,
+                                  tools=[t for t in (d.tools or []) if t in ("Read", "Grep", "Glob", "Bash")] or None)
+        except (TaskStopped, QuotaPause):
+            raise
+        except Exception as e:   # noqa: BLE001 - triage is best effort; the human still gets the question
+            self.store.event("question_triage_error", task.id, lead.id, error=str(e)[:300])
+            return q, False
+        stray = [p for p in self.git.changed_paths(wt) if p not in before]
+        if stray:   # triage is read-only: never let it change the asker's work
+            self.git.revert_paths(wt, stray)
+        out = res.output if res.ok else {}
+        if out.get("decision") == "answer" and str(out.get("answer", "")).strip():
+            ans = str(out["answer"]).strip()
+            self.store.add_note(task.id, f"agent:{lead.id}",
+                                f"Answer from {lead.display} to your question “{q.get('question', '')}”: {ans}", "note")
+            self.store.event("question_answered_by_lead", task.id, lead.id, question=str(q.get("question", ""))[:300],
+                             answer=ans[:600], reason=str(out.get("reason", ""))[:300])
+            return q, True
+        if out.get("decision") == "human":
+            q = dict(q, question=out.get("question") or q.get("question", ""),
+                     context=out.get("context") or q.get("context", ""),
+                     options=out.get("options") or q.get("options") or [],
+                     recommendation=out.get("recommendation") or q.get("recommendation", ""))
+        return q, False
+
     # ------------------------------------------------------------ co-changes (dependency cycles)
     def _open(self, tid: str) -> Task | None:
         t = self.store.get_task(tid)
@@ -816,16 +855,27 @@ class Orchestrator:
         for p in out.get("proposals") or []:
             self.store.add_proposal(d.id, task.id, p)
         self.memory.learn_from_output(task, out.get("learnings") or [])
-        blocking_q = False
+        blocking_q = rerun_answered = False
         for q in (out.get("questions") or [])[:3]:
+            q, answered = self.triage_question(task, agent, d, wt, q)
+            if answered:
+                rerun_answered = rerun_answered or bool(q.get("blocking"))
+                continue
             aid = self.control.ask(task.id, agent.id, q)
+            rec = f"\nRecommended: {q['recommendation']}" if q.get("recommendation") else ""
             num = self.prs.ticket("question", f"[{task.id}] {q.get('question', '')[:120]}",
                                   f"{q.get('question')}\n\nContext: {q.get('context', '')}\nOptions: "
-                                  f"{', '.join(q.get('options') or []) or 'free text'}\n\nReply `/answer <text>`.",
+                                  f"{', '.join(q.get('options') or []) or 'free text'}{rec}\n\nReply `/answer <text>`.",
                                   d.id, agent.id, ref=aid)
             if num:
                 self.store.kv_set(f"issue:{aid}", str(num))
             blocking_q = blocking_q or bool(q.get("blocking"))
+        if rerun_answered and not blocking_q:
+            # a senior lead answered what the agent was waiting for: run again with the answer, no attempt charged
+            task.attempts -= 1
+            self.store.save_task(task)
+            self.store.set_status(task, "assigned", reason="question answered by the department lead")
+            return
         if blocking_q:
             task.attempts -= 1                       # waiting on the human is not a failed attempt
             self.store.save_task(task)

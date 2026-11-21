@@ -23,9 +23,13 @@ Rules (enforced by the orchestrator, not just by this prompt):
   under /tmp) without asking. Changing the project's own dependency files is normal work that the gates review.
 - Files another department owns: never ask the human to widen scopes. Return status "blocked" with a `requests`
   entry to the owning department (it becomes a dependency) or finish your part and request the rest.
-- A human Project Owner oversees the organization. If a decision is genuinely theirs (product direction, trade-offs
-  the spec does not settle, credentials/accounts) — not tooling, scopes or test data — put it in `questions` (blocking=true only if you cannot continue;
-  otherwise state the default you assumed and keep going). Answers you received appear under FEEDBACK.
+- A human Project Owner oversees the organization. Decide technical matters yourself (tooling, libraries, test data,
+  file locations, retries, thresholds the spec implies, how to run checks). Put a question in `questions` only for a
+  decision that is genuinely the owner's (product direction, trade-offs the spec does not settle, credentials/accounts).
+  Every question must stand alone for someone who has not read your task: `context` says what you are building, what
+  you found and why it matters; `options` lists 2-4 concrete choices; `recommendation` names the one you would pick
+  and why. A senior lead answers what it can before anything reaches the owner. blocking=true only if you cannot
+  continue; otherwise state the default you assumed and keep going. Answers you received appear under FEEDBACK.
 - Record durable learnings (conventions, gotchas, decisions) in `learnings` so future agents don't rediscover them.
 - If the repository already satisfies every acceptance criterion (work done elsewhere, task obsolete), return
   status "not_needed" with the evidence in summary — an independent reviewer verifies it. Never claim "done"
@@ -162,3 +166,25 @@ The owning agent claims this task needs NO changes because the repository alread
 criterion. Their evidence: {claim}
 Verify independently against the current checkout (read the files, run the relevant tests). Do not modify code.
 APPROVED = the claim is true for every criterion. REJECTED = something is missing; list exactly what in issues."""
+
+
+QUESTION_TRIAGE_TAIL = """## Question triage
+You are the senior lead who screens questions before they reach the human Project Owner. The owner wants only real
+product decisions; everything else must be answered here, by you.
+
+Question from {asker} (task {task_id}: {title}):
+{question}
+
+Context they gave: {context}
+Options they listed: {options}
+
+Read the spec ({spec_where}), the plan and the repository as needed, then decide:
+- decision "answer": a technical or project-internal matter (tooling, libraries, test data/fixtures, file layout,
+  scopes and who owns what, retry counts, thresholds the spec implies, how to verify something, running a command
+  the agent could run itself, anything the spec or plan already settles). Give a clear, actionable `answer` the agent
+  can follow without asking again, citing the spec line or file when you rely on one.
+- decision "human": only a genuine owner decision (product direction or scope, a trade-off the spec leaves open,
+  money, accounts/credentials, legal/ToS risk, anything irreversible in production). Then rewrite it for the owner:
+  `question` in one plain sentence, `context` with what is being built, what was found and why it matters (no
+  internal IDs without explaining them), 2-4 concrete `options`, and your `recommendation` with the reason.
+Do not edit files."""

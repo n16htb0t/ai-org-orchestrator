@@ -502,3 +502,48 @@ def test_recovery_breaks_existing_dependency_cycles(org):
     assert not o._find_cycle()
     b = o.store.get_task(b.id)
     assert b.result.get("bundled") == [a.id] and a.id not in b.depends_on       # deepest task carries the other
+
+
+def test_lead_answers_technical_question_without_bothering_the_human(org):
+    o, mock = org
+    n = {"i": 0}
+
+    def w(c):
+        n["i"] += 1
+        if n["i"] == 1:
+            r = done("need a decision"); r["questions"] = [{"question": "Which test fixture library should I use?",
+                                                            "blocking": True}]
+            return r
+        write(c, BE)
+        return done()
+    mock.on(lambda c: c.purpose == "work", w)
+    mock.on(lambda c: c.purpose == "question_triage",
+            lambda c: {"decision": "answer", "answer": "Use pytest fixtures in tests/conftest.py", "reason": "technical"})
+    t = add(o)
+    o.run()
+    t = o.store.get_task(t.id)
+    assert t.status == "completed" and t.attempts == 1                       # re-run with the answer, not charged
+    assert not o.store.q("SELECT id FROM approvals WHERE kind='question'")   # nothing reached the human
+    second = [c for c in mock.calls if c.purpose == "work"][1]
+    assert "Use pytest fixtures in tests/conftest.py" in second.prompt
+    triage = [c for c in mock.calls if c.purpose == "question_triage"][0]
+    assert triage.agent_id == o.registry.dept("backend").lead.id
+
+
+def test_owner_question_reaches_human_rewritten_with_context_and_recommendation(org):
+    o, mock = org
+    mock.on(lambda c: c.purpose == "work", lambda c: dict(done("x"), questions=[{"question": "auto-track?",
+                                                                                 "blocking": True}]))
+    mock.on(lambda c: c.purpose == "question_triage",
+            lambda c: {"decision": "human", "reason": "product scope",
+                       "question": "Should newly discovered trending terms be tracked automatically?",
+                       "context": "The trend detector finds new terms; tracking them adds collection cost.",
+                       "options": ["Track automatically", "Wait for approval in the dashboard"],
+                       "recommendation": "Wait for approval: keeps cost and noise under control"})
+    t = add(o)
+    o.run()
+    assert o.store.get_task(t.id).status == "blocked"
+    row = o.store.q("SELECT detail FROM approvals WHERE kind='question' AND status='pending'")[0]
+    d = json.loads(row["detail"])
+    assert d["question"].startswith("Should newly discovered") and len(d["options"]) == 2
+    assert d["recommendation"].startswith("Wait for approval") and "collection cost" in d["context"]

@@ -29,6 +29,7 @@ WORK = {"type": "object", "properties": {
         "type": "object", "properties": {
             "question": {"type": "string"}, "context": {"type": "string"},
             "options": {"type": "array", "items": {"type": "string"}},
+            "recommendation": {"type": "string", "description": "the option you would pick and why"},
             "blocking": {"type": "boolean", "description": "true only if you cannot continue without the answer"}},
         "required": ["question", "blocking"]}}},
     "required": ["status", "summary", "files_changed"]}
@@ -100,3 +101,13 @@ SUPERVISOR = {"type": "object", "properties": {
 CONFLICT = {"type": "object", "properties": {
     "status": {"type": "string", "enum": ["resolved", "blocked"]},
     "summary": {"type": "string"}}, "required": ["status", "summary"]}
+
+
+TRIAGE = {"type": "object", "properties": {
+    "decision": {"type": "string", "enum": ["answer", "human"]},
+    "answer": {"type": "string", "description": "when decision=answer: what the agent should do"},
+    "reason": {"type": "string"},
+    "question": {"type": "string", "description": "when decision=human: the question rewritten for the owner"},
+    "context": {"type": "string"}, "options": {"type": "array", "items": {"type": "string"}},
+    "recommendation": {"type": "string"}},
+    "required": ["decision", "reason"]}

@@ -877,6 +877,7 @@ function inboxItem(x) {
     return `<article class="item">${itemHead(x, ic, label, `<span class="mute">from <b>${esc(q.agent_display || "an agent")}</b> on ${taskLink(x.task_id)}</span>${q.blocking ? `<span class="tag strong">Blocking: the task waits for you</span>` : ""}`)}
     <p class="item-q">${esc(q.question || x.subject)}</p>
     ${q.context ? `<div class="item-body"><p>${esc(q.context)}</p></div>` : ""}
+    ${q.recommendation ? `<div class="item-body"><p><b>Recommended:</b> ${esc(q.recommendation)}</p></div>` : ""}
     ${opts.length ? `<div class="item-acts" role="group" aria-label="Answer options">${opts.map(o => `<button class="btn" data-act="answerOpt" data-id="${esc(x.id)}" data-answer="${esc(o)}">${esc(o)}</button>`).join("")}</div>` : ""}
     <div class="reply"><label class="help" for="ans-${esc(x.id)}">${opts.length ? "Pick an option above, or write your own answer." : "Write your answer. It is added to the task as a note for the agent."}</label>
     <textarea class="textarea" id="ans-${esc(x.id)}" data-draft="ans:${esc(x.id)}" rows="2" placeholder="Your answer">${draft("ans:" + x.id)}</textarea>

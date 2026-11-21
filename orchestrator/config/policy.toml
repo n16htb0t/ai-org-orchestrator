@@ -16,6 +16,7 @@ handle = ""                       # GitHub handle, e.g. "@octocat"
 title = "Project Owner & Main Reviewer"
 review_level = "critical"         # tasks at/above this effective risk wait for your review: low|medium|high|critical
 milestone_signoff = true          # each finished milestone waits for your sign-off before the next one starts
+question_triage = true            # a senior department lead answers technical agent questions; only owner decisions reach you
 merge_approval = "supervisor"     # who approves merging a task branch: auto | supervisor | human
                                   # (you can always /hold or /changes from GitHub or the dashboard)
 
@@ -180,6 +181,7 @@ gate_review = "standard"        # low/medium risk
 gate_review_high = "strong"     # high/critical risk
 gate_security = "strong"
 gate_qa = "standard"
+question_triage = "strong"      # lead screening agent questions before they reach the human
 
 [budgets]
 total_usd = 400               # organization ceiling; crossing it pauses work and requests human approval

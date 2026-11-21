@@ -120,10 +120,12 @@ class HumanControl:
     def ask(self, task_id: str, agent_id: str, q: dict) -> str:
         detail = json.dumps({"question": q.get("question", "")[:1000], "context": q.get("context", "")[:1500],
                              "options": (q.get("options") or [])[:6], "blocking": bool(q.get("blocking")),
+                             "recommendation": str(q.get("recommendation", ""))[:800],
                              "agent": agent_id})
         aid = self.o.store.request_approval("question", f"{task_id}: {q.get('question', '')[:90]}", detail)
         self.o.notifier.send("question", f"{self.o.registry.display(agent_id)} asks",
-                             f"[{task_id}] {q.get('question', '')}\nOptions: {', '.join(q.get('options') or []) or 'free text'}")
+                             f"[{task_id}] {q.get('question', '')}\nOptions: {', '.join(q.get('options') or []) or 'free text'}"
+                             + (f"\nRecommended: {q['recommendation']}" if q.get("recommendation") else ""))
         return aid
 
     def answer(self, approval_id: str, answer: str, by: str) -> dict:

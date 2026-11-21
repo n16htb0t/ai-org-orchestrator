@@ -70,6 +70,11 @@ The dashboard Human Review page and GitHub comments (`/approve`, `/changes <text
 | Team fact | stored in team memory, retrieved for relevant tasks | `orch memory add "text" [--department D]`; MCP `orch_memory_add`; dashboard |
 
 Agents state the default they assumed for non-blocking questions and keep working.
+Before a question reaches you, the asking department's lead (strong model) screens it: technical matters (tooling,
+test data, file locations, retry counts, anything the spec settles) are answered by the lead and the agent continues
+without you; every answer is recorded as a `question_answered_by_lead` event and a note on the task. Only genuine
+owner decisions reach your Inbox, rewritten with context, 2-4 options and the lead's recommendation. Turn screening
+off with `[human] question_triage = false`.
 
 ### Stop, pause, retry
 
