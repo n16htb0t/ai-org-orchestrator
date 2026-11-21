@@ -323,3 +323,31 @@ def test_discovery_then_plan(org):
     created = o.plan(["M1"])
     assert [t.department for t in created] == ["api", "backend"]
     assert created[1].depends_on == [created[0].id]
+
+
+def test_network_outage_waits_and_retries_without_charging_the_task(org):
+    o, mock = org
+    n = {"i": 0}
+    waits = []
+
+    def w(c):
+        n["i"] += 1
+        if n["i"] <= 2:
+            return AgentResult(False, {}, model=c.model, error="success: API Error: Can't reach the API server (EAI_AGAIN)",
+                               error_class="network")
+        write(c, BE)
+        return done()
+    mock.on(is_work("backend"), w)
+    o.wait_for_network = lambda max_sec, host="api.anthropic.com": waits.append(max_sec) or 1.0
+    t = add(o)
+    o.run()
+    t = o.store.get_task(t.id)
+    assert t.status == "completed" and t.attempts == 1 and len(waits) == 2
+    assert len(o.store.q("SELECT 1 FROM events WHERE type='network_down'")) == 2
+
+
+def test_claude_cli_classifies_offline_errors_as_network():
+    from orchestrator.providers.claude_cli import is_network_error
+    assert is_network_error("API Error: Can't reach the API server — check your internet or DNS (EAI_AGAIN)")
+    assert is_network_error("getaddrinfo ENOTFOUND api.anthropic.com")
+    assert not is_network_error("overloaded_error 529")

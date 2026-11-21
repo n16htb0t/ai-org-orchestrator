@@ -78,6 +78,8 @@ max_tasks_per_milestone = 60
 decompose_complexity_threshold = 4   # tasks at/above go to the lead for decomposition
 transient_retries = 2         # provider/API errors, exponential backoff
 backoff_base_sec = 5
+network_wait_sec = 1800         # offline (DNS/connection errors): wait this long for the network, then retry the same call free
+network_probe_sec = 15
 
 [routing]
 provider = "claude"           # default provider: a [providers.<name>] entry, or legacy claude-cli | anthropic-api | mock

@@ -131,7 +131,7 @@ class ClaudeCLIProvider(Provider):
             err = (stderr or "no output")[-800:]
             transient = any(s in err.lower() for s in ("overloaded", "rate limit", "529", "503", "timeout", "econnreset"))
             return AgentResult(False, {}, model=call.model, duration_sec=dur, error=err,
-                               error_class="transient" if transient else "fatal")
+                               error_class="network" if is_network_error(err) else "transient" if transient else "fatal")
         return self.parse(result, call, dur)
 
     @staticmethod
@@ -155,7 +155,9 @@ class ClaudeCLIProvider(Provider):
         if not res.ok:
             sub = str(data.get("subtype", ""))
             res.error = f"{sub}: {text[-600:]}"
-            if "budget" in sub:
+            if is_network_error(text):
+                res.error_class = "network"      # the machine is offline: not the task's failure
+            elif "budget" in sub:
                 res.error_class = "budget"
             elif "max_turns" in sub:
                 res.error_class = "invalid_output"
@@ -166,3 +168,12 @@ class ClaudeCLIProvider(Provider):
         elif not res.output:
             res.ok, res.error, res.error_class = False, "no structured output", "invalid_output"
         return res
+
+
+NETWORK_MARKERS = ("can't reach the api server", "eai_again", "enotfound", "econnrefused", "etimedout", "enetunreach",
+                   "getaddrinfo", "network is unreachable", "temporary failure in name resolution", "check your internet")
+
+
+def is_network_error(text: str) -> bool:
+    t = (text or "").lower()
+    return any(m in t for m in NETWORK_MARKERS)

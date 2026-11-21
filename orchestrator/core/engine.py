@@ -220,7 +220,9 @@ class Orchestrator:
             proute = route if fixed else self.router.for_provider(route, pname)
             call.model, call.fallback_model, call.budget_usd = proute.model, proute.fallback, proute.budget_usd
             call.prompt = prompt
-            for i in range(retries + 2):
+            i, net_waited = -1, 0.0
+            while i < retries + 1:
+                i += 1
                 self.log(f"{task.id} {purpose:<13} {agent.display} ({call.model if fixed else pname + ':' + call.model})")
                 run_id = self.store.start_run(task.id, agent.id, dept.id, purpose, call.model, str(log_path), len(call.prompt))
                 run_ref["id"] = run_id
@@ -236,6 +238,12 @@ class Orchestrator:
                     raise QuotaPause(res.error or "usage limit")
                 if res.ok:
                     return res
+                if res.error_class == "network" and net_waited < float(self.ex.get("network_wait_sec", 1800)):
+                    # offline (DNS/connection): wait for the network and retry the same call; nothing is charged
+                    self.store.event("network_down", task.id, agent.id, purpose=purpose, error=(res.error or "")[:200])
+                    net_waited += self.wait_for_network(float(self.ex.get("network_wait_sec", 1800)) - net_waited)
+                    i -= 1
+                    continue
                 self.store.event("agent_failure", task.id, agent.id, purpose=purpose, error=res.error,
                                  error_class=res.error_class, attempt=i + 1, provider=pname)
                 if res.error_class == "fatal" and not last:
@@ -259,6 +267,19 @@ class Orchestrator:
                              error=(res.error or "")[:300], from_provider=pname, to_provider=chain[pi + 1])
             self.log(f"{task.id} provider {pname} failed ({res.error_class}); failing over to {chain[pi + 1]}")
         return res  # type: ignore[return-value]
+
+    def wait_for_network(self, max_sec: float, host: str = "api.anthropic.com") -> float:
+        """Block until `host` resolves and accepts a TCP connection (or max_sec passes). Returns seconds waited."""
+        import socket
+        t0, delay = time.time(), float(self.ex.get("network_probe_sec", 15))
+        self.log(f"network unreachable; waiting up to {int(max_sec)}s for it to come back")
+        while time.time() - t0 < max_sec:
+            try:
+                socket.create_connection((host, 443), timeout=5).close()
+                break
+            except OSError:
+                time.sleep(min(delay, max(0.0, max_sec - (time.time() - t0))) or 0.01)
+        return max(time.time() - t0, 0.01)
 
     # ------------------------------------------------------------------ tasks
     def create_task(self, actor: str = "orchestrator", **kw: Any) -> Task | None:
