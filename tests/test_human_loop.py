@@ -547,3 +547,24 @@ def test_owner_question_reaches_human_rewritten_with_context_and_recommendation(
     d = json.loads(row["detail"])
     assert d["question"].startswith("Should newly discovered") and len(d["options"]) == 2
     assert d["recommendation"].startswith("Wait for approval") and "collection cost" in d["context"]
+
+
+def test_carrier_runs_the_bundled_departments_checks(org):
+    o, mock = org
+    o.policy["dept_tests"] = [{"department": "data-engineering", "command": "echo DE-CHECK-RAN"}]
+    models = add(o, title="ORM models for 0005")
+    mig = add(o, title="Migration 0005", department="data-engineering")
+    models.depends_on = [mig.id]; o.store.save_task(models)
+
+    def w(c):
+        if c.department == "data-engineering":
+            write(c, MIG, "rev = '0005'\n")
+            return {"status": "blocked", "summary": "needs models", "files_changed": [],
+                    "blockers": [f"land {models.id} first"]}
+        write(c, MODELS, "class Post: ...\n")
+        return done()
+    mock.on(lambda c: c.purpose == "work", w)
+    o.run()
+    assert o.store.get_task(models.id).status == "completed"
+    g = [g for g in o.store.gate_records(models.id) if g["gate"] == "dept_tests"][-1]
+    assert g["decision"] == "PASS" and "DE-CHECK-RAN" in g["notes"]       # backend carrier ran data-eng's check

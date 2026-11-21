@@ -93,7 +93,13 @@ class GatePipeline:
         return outcomes
 
     def gate_dept_tests(self, task: Task, wt: Path, attempt: int) -> GateOutcome:
-        cmds = [c for c in self.o.policy.get("dept_tests", []) if c["department"] == task.department]
+        # a carrier of bundled work (another department's change merged in) also runs those departments' checks
+        depts = [task.department] + [p.department for pid in task.result.get("bundled", [])
+                                     if (p := self.o.store.get_task(pid))]
+        seen: set[str] = set()
+        cmds = [c for d in depts for c in self.o.policy.get("dept_tests", [])
+                if c["department"] == d and (c["department"], c["command"]) not in seen
+                and not seen.add((c["department"], c["command"]))]
         if not cmds:
             return GateOutcome("dept_tests", "SKIPPED", "orchestrator", "no test command configured for department", [])
         notes = []
@@ -104,7 +110,7 @@ class GatePipeline:
                 continue
             cmd = self.o.layout.expand(c["command"])
             try:
-                p = subprocess.run(self.sandboxed(task.department, cmd, wt), cwd=wt, capture_output=True, text=True,
+                p = subprocess.run(self.sandboxed(c["department"], cmd, wt), cwd=wt, capture_output=True, text=True,
                                    timeout=1200)
             except subprocess.TimeoutExpired:
                 return GateOutcome("dept_tests", "FAIL", "orchestrator", f"timeout: {cmd}", [])
@@ -113,10 +119,10 @@ class GatePipeline:
             tail = (p.stderr[-1200:] + "\n--- stdout ---\n" + p.stdout[-2400:]) if p.returncode == 0 else (p.stdout + p.stderr)[-2500:]
             if p.returncode != 0:
                 mine = failing_tests(p.stdout + p.stderr)
-                base = self._baseline_failures(task.department, cmd) if mine else None
+                base = self._baseline_failures(c["department"], cmd) if mine else None
                 if base is not None and mine <= base:
                     # everything that fails here already fails on integration: not this task's fault
-                    self._ensure_fix_task(task.department, base, cmd)
+                    self._ensure_fix_task(c["department"], base, cmd)
                     notes.append(f"$ {cmd} -> pre-existing failures only ({len(mine)} test(s) also fail on "
                                  f"integration; a fix task exists)\n{tail[-1500:]}")
                     continue
