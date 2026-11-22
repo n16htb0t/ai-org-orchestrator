@@ -262,3 +262,10 @@ def test_failure_excerpts_pick_the_assertion_lines():
            "===== short test summary info =====\nFAILED tests/x.py::test_fanout\n")
     ex = failure_excerpts(out, ["tests/x.py::test_fanout"])
     assert "assert 0 == 2" in ex and "tests/x.py:42" in ex and "1 == 2" not in ex
+
+
+def test_check_infra_flakes_are_recognised():
+    from orchestrator.workflow.gates import infra_flake
+    assert infra_flake("ConnectionResetError: [Errno 104] Connection reset by peer")
+    assert infra_flake('FATAL:  the database system is starting up')
+    assert not infra_flake("AssertionError: assert 0 == 2")

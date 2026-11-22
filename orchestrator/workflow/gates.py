@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 import subprocess
+import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -114,6 +115,15 @@ class GatePipeline:
                                    timeout=1200)
             except subprocess.TimeoutExpired:
                 return GateOutcome("dept_tests", "FAIL", "orchestrator", f"timeout: {cmd}", [])
+            if p.returncode != 0 and infra_flake(p.stdout + p.stderr):
+                # the check's own containers were not ready / went away: re-run once, it is not the task's failure
+                self.o.store.event("check_infra_retry", task.id, "orchestrator", command=cmd[:200])
+                time.sleep(float(self.o.ex.get("infra_retry_delay_sec", 10)))
+                try:
+                    p = subprocess.run(self.sandboxed(c["department"], cmd, wt), cwd=wt, capture_output=True,
+                                       text=True, timeout=1200)
+                except subprocess.TimeoutExpired:
+                    return GateOutcome("dept_tests", "FAIL", "orchestrator", f"timeout: {cmd}", [])
             log_file = self._save_log(task, attempt, "dept_tests", cmd, p.stdout, p.stderr)
             # progress/noise goes to stderr; keep results (stdout) last so they survive truncation
             tail = (p.stderr[-1200:] + "\n--- stdout ---\n" + p.stdout[-2400:]) if p.returncode == 0 else (p.stdout + p.stderr)[-2500:]
@@ -389,3 +399,13 @@ def failure_excerpts(output: str, tests: list[str], max_lines: int = 25) -> str:
         if block:
             out.append(f"--- {tid}\n" + "\n".join(block[-max_lines:]))
     return "\n".join(out)
+
+
+INFRA_MARKERS = ("Connection reset by peer", "the database system is starting up", "the database system is shutting down",
+                 "No such container", "port is already allocated", "Cannot connect to the Docker daemon",
+                 "Conflict. The container name", "connection to server at \"127.0.0.1\"", "Connect call failed ('127.0.0.1'")
+
+
+def infra_flake(output: str) -> bool:
+    """Failures caused by the check's own throwaway containers (startup races, cleanup), not by the code under test."""
+    return any(m in output for m in INFRA_MARKERS)
