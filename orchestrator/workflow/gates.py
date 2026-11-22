@@ -202,6 +202,15 @@ class GatePipeline:
                 if p.returncode != 0 and infra_flake(p.stdout + p.stderr):
                     return None                     # unknown baseline: don't cache a broken run
                 fails = failing_tests(p.stdout + p.stderr) if p.returncode != 0 else set()
+                last_key = f"baseline_last:{hashlib.sha1(cmd.encode()).hexdigest()[:16]}"
+                if p.returncode != 0 and not fails:
+                    # integration is broken before any test runs (e.g. two migration heads): judge against the last
+                    # known baseline instead of treating every existing failure as new (a fix could never pass)
+                    last = self.o.store.kv_get(last_key)
+                    self.o.store.event("baseline_broken", None, "orchestrator", command=cmd[:200],
+                                       tail=(p.stdout + p.stderr)[-300:])
+                    return set(_json.loads(last)) if last else None
+                self.o.store.kv_set(last_key, _json.dumps(sorted(fails)))
             except Exception:
                 return None
             finally:
