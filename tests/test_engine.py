@@ -399,6 +399,9 @@ def test_auto_parallelism_sized_to_machine_and_throttled_when_busy(org, monkeypa
     monkeypatch.setattr(eng, "machine_memory_gb", lambda available=False: 8.0 if available else 61.0)
     o._par_limits = None
     assert o.parallel_limits() == (16, 8)                       # min(16 cpus, 61/2.5=24, cap 24)
+    o.ex["agents_per_cpu"] = 1.5; o._par_limits = None
+    assert o.parallel_limits() == (24, 12)                      # I/O-bound agents: 1.5 per core
+    o.ex["agents_per_cpu"] = 1.0
     monkeypatch.setattr(eng, "machine_memory_gb", lambda available=False: 2.0 if available else 10.0)
     o._par_limits = None
     assert o.parallel_limits() == (4, 2)                        # memory-bound small machine

@@ -1243,7 +1243,7 @@ class Orchestrator:
             return cached
         total, per = self.ex.get("max_parallel", "auto"), self.ex.get("max_parallel_per_department", "auto")
         if str(total).lower() == "auto":
-            cpus = os.cpu_count() or 2
+            cpus = int((os.cpu_count() or 2) * float(self.ex.get("agents_per_cpu", 1.0)))   # agents mostly wait on the API
             mem_gb = machine_memory_gb()
             by_mem = int(mem_gb / float(self.ex.get("memory_per_agent_gb", 2.5))) if mem_gb else cpus
             total = max(2, min(cpus, by_mem, int(self.ex.get("max_parallel_cap", 24))))

@@ -68,6 +68,7 @@ max_proposals = 8
 max_parallel = "auto"         # agents at once; "auto" = sized to this machine (~1 per CPU core, ~2.5 GB RAM each, cap below); or a number
 max_parallel_per_department = "auto"   # "auto" = half of max_parallel; tasks whose predicted `paths` overlap never run together
 max_parallel_cap = 24          # upper bound for "auto"
+agents_per_cpu = 1.0           # "auto" agents per CPU core (agents mostly wait on the model API; raise for more)
 memory_per_agent_gb = 2.5      # "auto" memory budget per agent (agent + its checks)
 adaptive_parallelism = true    # pause starting new agents while the machine is overloaded
 max_load_per_cpu = 1.5         # ... load average above cpus * this
