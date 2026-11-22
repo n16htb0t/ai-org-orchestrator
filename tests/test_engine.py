@@ -449,3 +449,24 @@ def test_syncing_with_integration_after_gating_is_not_tampering(org):
     ok, _ = o.git.sync_with_integration(wt)                             # the branch catches up after gating
     assert ok
     o.gates.verify_for_integration(t, wt, 1, "medium")                  # no GateBypassError
+
+
+def test_integration_moving_further_after_sync_is_not_tampering(org):
+    o, mock = org
+    t = add(o)
+    t.branch = f"dept/backend/{t.id}"
+    wt = o.git.worktree(t.id, t.branch)
+    (wt / BE).parent.mkdir(parents=True, exist_ok=True)
+    (wt / BE).write_text("x\n")
+    t.result["work_sha"] = o.git.commit_all(wt, "w", "dev")
+    for g in ("dept_tests", "qa", "review"):
+        o.store.record_gate(t.id, 1, g, "x", "PASS", None)
+    other = o.git.worktree("other", "dept/frontend/other")
+    f = other / "app/frontend/src/x.ts"; f.parent.mkdir(parents=True, exist_ok=True)
+    f.write_text("a\n"); o.git.ff_integration(o.git.commit_all(other, "one", "dev"))
+    assert o.git.sync_with_integration(wt)[0]                          # branch catches up
+    f.write_text("b\n"); o.git.ff_integration(o.git.commit_all(other, "two", "dev"))   # integration moves on
+    o.gates.verify_for_integration(t, wt, 1, "medium")                  # still not tampering
+    (wt / BE).write_text("sneaky\n"); o.git.commit_all(wt, "sneaky", "dev")
+    with pytest.raises(GateBypassError, match="after gating"):
+        o.gates.verify_for_integration(t, wt, 1, "medium")             # own post-gate change still caught
