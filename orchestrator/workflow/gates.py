@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 import subprocess
+import threading
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -180,18 +181,34 @@ class GatePipeline:
         cached = self.o.store.kv_get(key)
         if cached is not None:
             return set(_json.loads(cached))
-        bid = f"_baseline-{department}"
-        try:
-            bwt = self.o.git.worktree(bid, f"orch/baseline/{department}")
-            self.o.git.run("reset", "-q", "--hard", self.o.git.int_ref, "--", cwd=bwt)
-            p = subprocess.run(self.sandboxed(department, cmd, bwt), cwd=bwt, capture_output=True, text=True, timeout=1200)
-            fails = failing_tests(p.stdout + p.stderr) if p.returncode != 0 else set()
-        except Exception:
-            return None
-        finally:
-            self.o.git.remove_worktree(bid)
-        self.o.store.kv_set(key, _json.dumps(sorted(fails)))
-        return fails
+        # one baseline run per (command, integration commit): parallel gates wait for it instead of sharing
+        # (and resetting/removing) one worktree under each other
+        with _BASELINE_LOCKS_GUARD:
+            lock = _BASELINE_LOCKS.setdefault(key, threading.Lock())
+        with lock:
+            cached = self.o.store.kv_get(key)
+            if cached is not None:
+                return set(_json.loads(cached))
+            bid = f"_baseline-{department}-{key[-8:]}"
+            try:
+                bwt = self.o.git.worktree(bid, f"orch/baseline/{department}-{key[-8:]}")
+                self.o.git.run("reset", "-q", "--hard", head, "--", cwd=bwt)
+                p = subprocess.run(self.sandboxed(department, cmd, bwt), cwd=bwt, capture_output=True, text=True,
+                                   timeout=1200)
+                if p.returncode != 0 and infra_flake(p.stdout + p.stderr):
+                    time.sleep(float(self.o.ex.get("infra_retry_delay_sec", 10)))
+                    p = subprocess.run(self.sandboxed(department, cmd, bwt), cwd=bwt, capture_output=True,
+                                       text=True, timeout=1200)
+                if p.returncode != 0 and infra_flake(p.stdout + p.stderr):
+                    return None                     # unknown baseline: don't cache a broken run
+                fails = failing_tests(p.stdout + p.stderr) if p.returncode != 0 else set()
+            except Exception:
+                return None
+            finally:
+                self.o.git.remove_worktree(bid)
+                self.o.git.run("branch", "-D", f"orch/baseline/{department}-{key[-8:]}", check=False)
+            self.o.store.kv_set(key, _json.dumps(sorted(fails)))
+            return fails
 
     def _ensure_fix_task(self, department: str, failures: set[str], cmd: str) -> None:
         if not failures or any(t.title.startswith("Fix failing tests on integration") and t.department == department
@@ -400,6 +417,9 @@ def failure_excerpts(output: str, tests: list[str], max_lines: int = 25) -> str:
             out.append(f"--- {tid}\n" + "\n".join(block[-max_lines:]))
     return "\n".join(out)
 
+
+_BASELINE_LOCKS: dict[str, threading.Lock] = {}
+_BASELINE_LOCKS_GUARD = threading.Lock()
 
 INFRA_MARKERS = ("Connection reset by peer", "the database system is starting up", "the database system is shutting down",
                  "No such container", "port is already allocated", "Cannot connect to the Docker daemon",
