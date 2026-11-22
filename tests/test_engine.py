@@ -388,3 +388,42 @@ def test_scheduler_parallelism_for_tasks_without_planned_paths(org):
     assert not o._can_start(y, [x])                # strict mode: unknown footprints serialized
     o.ex["parallel_unknown_footprint"] = True      # default: they run together
     assert o._can_start(y, [x])
+
+
+def test_auto_parallelism_sized_to_machine_and_throttled_when_busy(org, monkeypatch):
+    import orchestrator.core.engine as eng
+    o, _ = org
+    o.ex.update({"max_parallel": "auto", "max_parallel_per_department": "auto", "max_parallel_cap": 24,
+                 "memory_per_agent_gb": 2.5, "adaptive_parallelism": True})
+    monkeypatch.setattr(eng.os, "cpu_count", lambda: 16)
+    monkeypatch.setattr(eng, "machine_memory_gb", lambda available=False: 8.0 if available else 61.0)
+    o._par_limits = None
+    assert o.parallel_limits() == (16, 8)                       # min(16 cpus, 61/2.5=24, cap 24)
+    monkeypatch.setattr(eng, "machine_memory_gb", lambda available=False: 2.0 if available else 10.0)
+    o._par_limits = None
+    assert o.parallel_limits() == (4, 2)                        # memory-bound small machine
+    monkeypatch.setattr(eng.os, "getloadavg", lambda: (40.0, 0, 0))
+    assert "load" in o.machine_busy()                           # overloaded: don't start more agents
+    monkeypatch.setattr(eng.os, "getloadavg", lambda: (1.0, 0, 0))
+    assert "memory" in o.machine_busy()                         # 2 GB free < 3 GB minimum
+    o.ex["adaptive_parallelism"] = False
+    assert o.machine_busy() == ""
+
+
+def test_stale_check_cleanup_spares_live_checks():
+    import os
+    from orchestrator.core.engine import _pid_alive
+    assert _pid_alive(f"orchdb{os.getpid()}") and _pid_alive(f"orchdb{os.getpid()}r")
+    assert _pid_alive(f"orchverify{os.getpid()}_default")
+    assert not _pid_alive("orchdb999999999") and not _pid_alive("other")
+
+
+def test_budgets_off_means_no_money_caps(org):
+    o, mock = org
+    o.policy["budgets"]["enabled"] = False
+    o.policy["budgets"]["total_usd"] = 0.0001
+    assert o.router.__class__(o.policy).route("standard", "work", 2).budget_usd == 0.0   # no per-call cap
+    mock.on(is_work("backend"), lambda c: (write(c, BE), done())[1])
+    t = add(o)
+    o.run()
+    assert o.store.get_task(t.id).status == "completed"             # never blocked on money

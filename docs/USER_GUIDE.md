@@ -142,7 +142,7 @@ GitHub tag + Release notes are created when you approve the release (`orch appro
 | `[budgets]` | `total_usd` org ceiling (crossing it blocks work and requests approval), per-call caps per tier, reservations while a call is in flight |
 | `[watchdog]` | slow-run, rework, spend-spike, stale-human and stall thresholds |
 | `[org]` | Org Designer after discovery, auto-apply, runtime hires |
-| `[execution]` | parallelism (`max_parallel` = 12 agents, `max_parallel_per_department` = 4, `parallel_unknown_footprint` = true: tasks without a predictable file footprint also run together; set false for one-at-a-time per department), attempts, timeouts, delegation depth, network wait |
+| `[execution]` | parallelism (`max_parallel = "auto"` sizes to this machine: ~1 agent per CPU core, ~2.5 GB RAM each, capped by `max_parallel_cap`; `max_parallel_per_department = "auto"` = half; `adaptive_parallelism` pauses new agents while load or memory is too high; `parallel_unknown_footprint` = true: tasks without a predictable file footprint also run together; set false for one-at-a-time per department), attempts, timeouts, delegation depth, network wait |
 
 Department budgets live in `departments.toml` (`budget_usd`).
 

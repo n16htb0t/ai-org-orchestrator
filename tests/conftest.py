@@ -20,6 +20,8 @@ def make_policy():
     p["integration"] = {"command": ""}
     p["execution"]["backoff_base_sec"] = 0
     p["execution"]["max_parallel"] = 2
+    p["budgets"]["enabled"] = True                         # budget tests exercise the caps; real default is off
+    p["execution"]["adaptive_parallelism"] = False         # tests must not depend on this machine's load
     p["github"] = {"push": False, "sync": False}
     p["execution"]["wait_for_human"] = False
     p["gates"]["medium"] = ["dept_tests", "qa", "review"]   # classic pipeline; new gates have their own tests
@@ -45,6 +47,7 @@ def org(tmp_path):
     mock = MockProvider()
     o = Orchestrator(repo, provider=mock, policy=make_policy())
     o.log = lambda m: None
+    o.remove_stale_check_containers = lambda: None   # tests must never touch real docker containers
     return o, mock
 
 

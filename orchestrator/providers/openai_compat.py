@@ -154,7 +154,7 @@ class OpenAICompatProvider(Provider):
             while True:
                 if state["turns"] >= self.max_turns:
                     return finish(False, {}, "error_max_turns", f"max_turns ({self.max_turns}) reached", "invalid_output")
-                if state["cost"] >= call.budget_usd:     # checked before each paid round-trip
+                if call.budget_usd and state["cost"] >= call.budget_usd:     # checked before each paid round-trip
                     return finish(False, {}, "error_max_budget_usd",
                                   f"budget ${call.budget_usd:.2f} exhausted (${state['cost']:.4f})", "budget")
                 remaining = deadline - time.time()

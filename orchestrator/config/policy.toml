@@ -65,8 +65,13 @@ after_milestone_signoff = true    # rescan the landscape each time you sign off 
 max_proposals = 8
 
 [execution]
-max_parallel = 12             # concurrent agent runs (multi-agent by default; lower it on small plans)
-max_parallel_per_department = 4   # plus: tasks whose predicted `paths` overlap never run together
+max_parallel = "auto"         # agents at once; "auto" = sized to this machine (~1 per CPU core, ~2.5 GB RAM each, cap below); or a number
+max_parallel_per_department = "auto"   # "auto" = half of max_parallel; tasks whose predicted `paths` overlap never run together
+max_parallel_cap = 24          # upper bound for "auto"
+memory_per_agent_gb = 2.5      # "auto" memory budget per agent (agent + its checks)
+adaptive_parallelism = true    # pause starting new agents while the machine is overloaded
+max_load_per_cpu = 1.5         # ... load average above cpus * this
+min_free_memory_gb = 3         # ... or less free memory than this
 parallel_unknown_footprint = true   # tasks without predicted paths in one department also run together (conflicts resolved in place); false = one at a time
 wait_for_human = true         # keep running while items wait on a human (answers/approvals resume work at once)
 best_of_n_risks = []          # e.g. ["critical"]: two independent attempts, a reviewer judge keeps the better one
@@ -187,6 +192,7 @@ gate_qa = "standard"
 question_triage = "strong"      # lead screening agent questions before they reach the human
 
 [budgets]
+enabled = false               # money limits off by default (parallelism follows the machine); true = enforce the caps below
 total_usd = 400               # organization ceiling; crossing it pauses work and requests human approval
 task_usd = { cheap = 1.0, standard = 4.0, strong = 8.0 }      # hard cap per agent call
 estimate_usd = { cheap = 0.1, standard = 0.6, strong = 1.5 }  # reserved while a call is in flight

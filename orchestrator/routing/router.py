@@ -35,7 +35,9 @@ class ModelRouter:
         self.kind_tier = {"gate_review_high": "strong", "gate_qa_review": "standard", "gate_supervisor": "cheap",
                           "resolve_conflict": "standard", "gate_compare": "strong", **r.get("kind_tier", {})}
         self.escalate_at = int(r.get("escalate_complexity", 4))
-        self.task_budget = policy["budgets"]["task_usd"]
+        b = policy.get("budgets", {})
+        # money limits off (default): no per-call cap (0 = unlimited for providers)
+        self.task_budget = b.get("task_usd", {}) if b.get("enabled", False) else {}
 
     # ------------------------------------------------------------ providers
     def tiers_for(self, provider: str) -> dict:
@@ -89,7 +91,7 @@ class ModelRouter:
         idx = TIERS.index(tier)
         models = self.tiers_for(provider) if provider else self.models
         fallback = models[TIERS[idx - 1]] if idx > 0 else None
-        return Route(tier, models[tier], fallback, float(self.task_budget[tier]), provider or self.provider)
+        return Route(tier, models[tier], fallback, float(self.task_budget.get(tier, 0.0)), provider or self.provider)
 
     def downgrade(self, route: Route) -> Route | None:
         """Alternative route after repeated provider failure on the primary model."""
@@ -98,4 +100,4 @@ class ModelRouter:
             return None
         t = TIERS[idx - 1]
         models = self.tiers_for(route.provider) if route.provider else self.models
-        return Route(t, models[t], None, float(self.task_budget[t]), route.provider)
+        return Route(t, models[t], None, float(self.task_budget.get(t, 0.0)), route.provider)

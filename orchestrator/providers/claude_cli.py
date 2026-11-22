@@ -68,7 +68,7 @@ class ClaudeCLIProvider(Provider):
                "--permission-mode", "acceptEdits",
                "--append-system-prompt", call.system_prompt,
                "--json-schema", json.dumps(call.schema),
-               "--max-budget-usd", f"{call.budget_usd:.2f}",
+               *(["--max-budget-usd", f"{call.budget_usd:.2f}"] if call.budget_usd and call.budget_usd > 0 else []),
                "--allowedTools", *self._tools(call)]
         if call.fallback_model:
             cmd += ["--fallback-model", call.fallback_model]

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -155,7 +156,10 @@ class Orchestrator:
         return float(self.policy["budgets"]["total_usd"]) * (1 + raises)
 
     def check_budget(self, d: Department, estimate: float = 0.0) -> None:
-        """Spend + in-flight reservations must stay under budget, so parallel calls cannot jointly overshoot."""
+        """Spend + in-flight reservations must stay under budget, so parallel calls cannot jointly overshoot.
+        `[budgets] enabled = false` (the default) turns money limits off: scale comes from the machine instead."""
+        if not self.policy.get("budgets", {}).get("enabled", False):
+            return
         with self._reserve_lock:
             pending_all = sum(self.reserved.values())
             pending = self.reserved.get(d.id, 0.0)
@@ -337,13 +341,15 @@ class Orchestrator:
         try:
             names = subprocess.run(["docker", "ps", "-a", "--format", "{{.Names}}"], capture_output=True, text=True,
                                    timeout=30).stdout.split()
-            stale = [n for n in names if n.startswith(("orchverify", "orchdb"))]
+            # names are orchdb<pid>/orchverify<pid> (+ suffixes) from the check's shell: only remove containers
+            # whose check process is gone - never live checks of a concurrent run or another project
+            stale = [n for n in names if n.startswith(("orchverify", "orchdb")) and not _pid_alive(n)]
             if stale:
                 subprocess.run(["docker", "rm", "-f", *stale], capture_output=True, timeout=120)
                 for kind in ("volume", "network"):
                     ls = subprocess.run(["docker", kind, "ls", "-q" if kind == "volume" else "--format={{.Name}}"],
                                         capture_output=True, text=True, timeout=30).stdout.split()
-                    left = [x for x in ls if x.startswith("orchverify")]
+                    left = [x for x in ls if x.startswith("orchverify") and not _pid_alive(x)]
                     if left:
                         subprocess.run(["docker", kind, "rm", *left], capture_output=True, timeout=60)
                 self.store.event("stale_containers_removed", None, "orchestrator", names=stale[:20])
@@ -718,7 +724,7 @@ class Orchestrator:
                  and (not milestone or t.milestone == milestone)]
         cost = sum((sum(c for c, _ in per_dept[t.department]) / len(per_dept[t.department]))
                    if t.department in per_dept else avg_c for t in open_)
-        par = max(1, int(self.ex["max_parallel"]))
+        par = max(1, self.parallel_limits()[0])
         return {"open_tasks": len(open_), "est_cost_usd": round(cost, 2),
                 "est_hours": round(len(open_) * avg_d / par / 3600, 1),
                 "basis": f"{len(allc)} completed tasks (avg ${avg_c:.2f}, {avg_d / 60:.0f} min each), {par} in parallel",
@@ -1205,7 +1211,7 @@ class Orchestrator:
         """Parallel by default; serialize only what would collide: same files (predicted `paths`) or, when paths
         are unknown, the per-department cap."""
         same = [r for r in running_tasks if r.department == t.department]
-        if len(same) >= int(self.ex.get("max_parallel_per_department", 2)):
+        if len(same) >= self.parallel_limits()[1]:
             return False
         mine = t.result.get("paths") or self._paths_from_text(t)
         loose = bool(self.ex.get("parallel_unknown_footprint", False))
@@ -1229,8 +1235,42 @@ class Orchestrator:
     def waiting_on_human(self) -> bool:
         return bool(self.store.q("SELECT 1 FROM approvals WHERE status='pending' LIMIT 1"))
 
+    def parallel_limits(self) -> tuple[int, int]:
+        """(max agents, max per department). "auto" sizes them to this machine: ~1 agent per CPU core, bounded by
+        memory (each agent + its checks ~2.5 GB) and execution.max_parallel_cap; per department = half of that."""
+        cached = getattr(self, "_par_limits", None)
+        if cached:
+            return cached
+        total, per = self.ex.get("max_parallel", "auto"), self.ex.get("max_parallel_per_department", "auto")
+        if str(total).lower() == "auto":
+            cpus = os.cpu_count() or 2
+            mem_gb = machine_memory_gb()
+            by_mem = int(mem_gb / float(self.ex.get("memory_per_agent_gb", 2.5))) if mem_gb else cpus
+            total = max(2, min(cpus, by_mem, int(self.ex.get("max_parallel_cap", 24))))
+        total = int(total)
+        per = max(2, total // 2) if str(per).lower() == "auto" else int(per)
+        self._par_limits = (total, min(per, total))
+        self.log(f"parallelism: {total} agents, {self._par_limits[1]} per department")
+        return self._par_limits
+
+    def machine_busy(self) -> str:
+        """Why not to start another agent right now (overloaded machine), or ''."""
+        if not self.ex.get("adaptive_parallelism", True):
+            return ""
+        cpus = os.cpu_count() or 1
+        try:
+            load = os.getloadavg()[0]
+        except OSError:
+            load = 0.0
+        if load > cpus * float(self.ex.get("max_load_per_cpu", 1.5)):
+            return f"load {load:.1f} on {cpus} CPUs"
+        avail = machine_memory_gb(available=True)
+        if avail is not None and avail < float(self.ex.get("min_free_memory_gb", 3)):
+            return f"only {avail:.1f} GB memory free"
+        return ""
+
     def _run_loop(self, milestone: str | None, max_tasks: int | None) -> None:
-        parallel = int(self.ex["max_parallel"])
+        parallel = self.parallel_limits()[0]
         wait_human = bool(self.ex.get("wait_for_human", True))
         started = 0
         running: dict[Future, str] = {}
@@ -1245,7 +1285,11 @@ class Orchestrator:
                 running_tasks = [x for x in (self.store.get_task(i) for i in busy) if x]
                 in_scope = [t for t in self.ready() if not milestone or t.milestone in (milestone, None)]  # unscheduled work too
                 ready = [] if paused else [t for t in in_scope if t.id not in busy]
-                for t in list(ready):
+                busy_why = self.machine_busy() if ready and running else ""
+                if busy_why and self.store.kv_get("last_busy") != busy_why[:20]:
+                    self.store.kv_set("last_busy", busy_why[:20])
+                    self.store.event("throttled", None, "orchestrator", reason=busy_why)
+                for t in ([] if busy_why else list(ready)):
                     if len(running) >= parallel or (max_tasks is not None and started >= max_tasks):
                         break
                     if not self._can_start(t, running_tasks):
@@ -1426,3 +1470,34 @@ class Orchestrator:
     def summary(self) -> dict:
         from ..dashboard.metrics import metrics
         return metrics(self)
+
+
+def machine_memory_gb(available: bool = False) -> float | None:
+    """Total (or currently available) RAM in GB from /proc/meminfo (Linux) or sysconf; None if unknown."""
+    try:
+        key = "MemAvailable:" if available else "MemTotal:"
+        with open("/proc/meminfo") as f:
+            for line in f:
+                if line.startswith(key):
+                    return int(line.split()[1]) / 1024 / 1024
+    except OSError:
+        pass
+    if available:
+        return None
+    try:
+        return os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES") / 1024 ** 3
+    except (ValueError, OSError, AttributeError):
+        return None
+
+
+def _pid_alive(container_name: str) -> bool:
+    m = re.match(r"orch(?:verify|db)(\d+)", container_name)
+    if not m:
+        return False
+    try:
+        os.kill(int(m.group(1)), 0)
+        return True
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True

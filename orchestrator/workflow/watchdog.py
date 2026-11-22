@@ -61,7 +61,8 @@ class Watchdog:
                     fired.append("rework_loop")
         # 3. spend spike -> pause (the human resumes)
         recent = s.q("SELECT COALESCE(SUM(cost_usd),0) c FROM usage WHERE ts>?", (now - 900,))[0]["c"]
-        if recent > self.spend_15min and self.o.store.kv_get("paused") != "1":
+        if self.o.policy.get("budgets", {}).get("enabled", False) and recent > self.spend_15min \
+                and self.o.store.kv_get("paused") != "1":
             self.o.control.pause("watchdog", f"spend ${recent:.2f} in 15 min exceeds ${self.spend_15min}")
             self._alert("spend", "spend_spike", "Paused: spend spike", f"${recent:.2f} in the last 15 minutes. "
                         "Resume from the dashboard or `orch resume`.", notify="approval", every_sec=900)
