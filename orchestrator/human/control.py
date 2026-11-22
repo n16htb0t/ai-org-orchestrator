@@ -106,6 +106,20 @@ class HumanControl:
             t.attempts = 0
         self.o.store.save_task(t)
         self.o.store.set_status(t, "assigned", actor=by, reason="retry requested by human")
+        self._reopen_parents(t, by)
+
+    def _reopen_parents(self, t, by: str) -> None:
+        """A parent that failed only because this subtask failed waits for its children again."""
+        pid = t.parent_id
+        while pid:
+            parent = self.o.store.get_task(pid)
+            if not parent or parent.status != "failed":
+                break
+            kids = [k for k in self.o.store.tasks() if k.parent_id == parent.id]
+            if any(k.status in ("failed", "cancelled") for k in kids):
+                break
+            self.o.store.set_status(parent, "delegated", actor=by, reason=f"subtask {t.id} retried")
+            pid = parent.parent_id
 
     def unblock(self, task_id: str, by: str) -> None:
         t = self.o.store.get_task(task_id)

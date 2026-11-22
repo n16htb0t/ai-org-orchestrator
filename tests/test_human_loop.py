@@ -581,3 +581,14 @@ def test_usage_limit_pause_ends_early_when_provider_answers(org):
     o.probe_provider = lambda: True
     assert o.control.paused() == (False, "")                      # provider answers: resume early
     assert o.store.q("SELECT 1 FROM events WHERE type='quota_resumed_early'")
+
+
+def test_retrying_a_failed_subtask_reopens_its_parent(org):
+    o, _ = org
+    parent = add(o, title="Big feature")
+    kid = add(o, title="Part 1", parent_id=parent.id, depth=1)
+    o.store.set_status(o.store.get_task(parent.id), "delegated")
+    o.store.set_status(o.store.get_task(kid.id), "failed")
+    o.store.set_status(o.store.get_task(parent.id), "failed", reason="subtask failed")
+    o.control.retry(kid.id, "human:You")
+    assert o.store.get_task(parent.id).status == "delegated"

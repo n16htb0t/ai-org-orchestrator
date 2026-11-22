@@ -551,8 +551,11 @@ class Orchestrator:
             if not cycle:
                 break
             by = {i: self.store.get_task(i) for i in cycle}
-            carrier = max(cycle, key=lambda i: (by[i].depth, bool(self.git.branch_diff_paths(by[i].branch))
-                                                 if by[i].branch else False, i))
+            files = [f for i in cycle if by[i].branch for f in self.git.branch_diff_paths(by[i].branch)]
+
+            def can_fix(i: str) -> int:   # carrier = the department that may edit most of the combined change
+                return sum(1 for f in files if self.perm.can_write(by[i].department, f))
+            carrier = max(cycle, key=lambda i: (can_fix(i), by[i].depth, i))
             self._bundle(by[carrier], [i for i in cycle if i != carrier], "dependency cycle found on recovery")
             fixed += 1
         return fixed
