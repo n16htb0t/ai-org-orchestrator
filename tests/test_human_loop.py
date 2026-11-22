@@ -592,3 +592,26 @@ def test_retrying_a_failed_subtask_reopens_its_parent(org):
     o.store.set_status(o.store.get_task(parent.id), "failed", reason="subtask failed")
     o.control.retry(kid.id, "human:You")
     assert o.store.get_task(parent.id).status == "delegated"
+
+
+def test_bundle_carrier_may_edit_partner_department_files(org):
+    o, mock = org
+    mig = add(o, title="Migration", department="data-engineering")
+    carrier = add(o, title="Models")
+    o._bundle(carrier, [mig.id], "co-change")
+    mig = o.store.get_task(mig.id); mig.depends_on = [carrier.id]; o.store.save_task(mig)
+
+    n = {"i": 0}
+
+    def w(c):
+        n["i"] += 1
+        write(c, MODELS, "class Post: ...\n")
+        write(c, MIG, "rev = '0010'  # re-chained by the carrier\n")     # data-engineering's file
+        if n["i"] == 1:
+            write(c, ".ai-org/config/policy.toml", "evil")                # protected: still reverted
+        return done()
+    mock.on(lambda c: c.purpose == "work", w)
+    o.run()
+    assert o.store.get_task(carrier.id).status == "completed" and o.store.get_task(mig.id).status == "completed"
+    assert "re-chained" in show(o, "integration", MIG)
+    assert "evil" not in show(o, "integration", ".ai-org/config/policy.toml")

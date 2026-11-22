@@ -510,8 +510,9 @@ class Orchestrator:
         carrier.depends_on = [d for d in carrier.depends_on if d not in partners]
         carrier.feedback.append(
             f"Your change and {', '.join(partners)} only work together, so their committed work is merged into your "
-            "branch and everything is gated and merged as one change. Keep their changes as they are (you may not edit "
-            "files outside your workspace); finish your own part so the combined change passes.")
+            "branch and everything is gated and merged as one change. You own the combined change: you may also edit "
+            "the files of the bundled tasks' departments when needed (e.g. re-chain their migration after the current "
+            "head); their department checks run on your branch too. Make the combined change pass.")
         self.store.save_task(carrier)
         self.store.event("bundled", carrier.id, "orchestrator", partners=partners, reason=reason[:300])
 
@@ -889,6 +890,12 @@ class Orchestrator:
         out = res.output
         changed = self.git.changed_paths(wt)
         bad = self.perm.violations(d.id, changed)
+        # a carrier of bundled work owns the combined change: it may also edit the bundled departments' files
+        # (those departments' checks run on it too), never protected/governance paths
+        for pid in task.result.get("bundled", []):
+            partner = self.store.get_task(pid)
+            if partner and bad:
+                bad = [p for p in bad if not self.perm.can_write(partner.department, p)]
         if bad:
             self.git.revert_paths(wt, bad)
             self.store.event("permission_violation", task.id, agent.id, paths=bad)
