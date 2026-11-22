@@ -139,7 +139,7 @@ GitHub tag + Release notes are created when you approve the release (`orch appro
 | `[human] milestone_signoff` | each milestone waits for sign-off |
 | `[gates]` | gate pipeline per risk level |
 | `[[risk_rules]]` | path regex -> minimum risk |
-| `[budgets]` | `total_usd` org ceiling (crossing it blocks work and requests approval), per-call caps per tier, reservations while a call is in flight |
+| `[budgets]` | `enabled` (default false: no money limits at all); when true: `total_usd` org ceiling (crossing it blocks work and requests approval), per-call caps per tier, reservations while a call is in flight |
 | `[watchdog]` | slow-run, rework, spend-spike, stale-human and stall thresholds |
 | `[org]` | Org Designer after discovery, auto-apply, runtime hires |
 | `[execution]` | parallelism (`max_parallel = "auto"` sizes to this machine: ~1 agent per CPU core, ~2.5 GB RAM each, capped by `max_parallel_cap`; `max_parallel_per_department = "auto"` = half; `adaptive_parallelism` pauses new agents while load or memory is too high; `parallel_unknown_footprint` = true: tasks without a predictable file footprint also run together; set false for one-at-a-time per department), attempts, timeouts, delegation depth, network wait |
