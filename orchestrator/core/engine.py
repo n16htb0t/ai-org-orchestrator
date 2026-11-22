@@ -303,17 +303,38 @@ class Orchestrator:
 
     def ready(self) -> list[Task]:
         out = []
-        for t in self.store.tasks():
+        tasks = self.store.tasks()
+        by = {t.id: t for t in tasks}
+        for t in tasks:
             if t.status not in ("backlog", "assigned") or t.kind == "plan":
                 continue
-            deps = [self.store.get_task(d) for d in t.depends_on]
-            if any(d is None or d.status in ("failed", "cancelled") for d in deps):
+            gone = [d for d in t.depends_on if d in by and by[d].status == "cancelled"]
+            if gone:
+                # a cancelled dependency (superseded/obsolete) no longer gates anything: drop it, keep going
+                t.depends_on = [d for d in t.depends_on if d not in gone]
+                self.store.save_task(t)
+                self.store.event("cancelled_dependency_dropped", t.id, "orchestrator", deps=gone)
+            deps = [by.get(d) or self.store.get_task(d) for d in t.depends_on]
+            if any(d is None or d.status == "failed" for d in deps):
                 self.store.set_status(t, "blocked", reason="dependency failed")
                 self.store.add_message("orchestrator", "project-management", "escalation", t.id,
                                        {"reason": "dependency failed or missing", "deps": t.depends_on})
                 continue
             if all(d.status == "completed" for d in deps):  # type: ignore[union-attr]
                 out.append(t)
+        # priority inheritance: a task that something urgent waits on is as urgent as that task
+        eff = {t.id: t.priority for t in tasks}
+        for _ in range(6):
+            changed = False
+            for t in tasks:
+                if t.status in ("completed", "cancelled", "failed"):
+                    continue
+                for d in t.depends_on:
+                    if d in eff and eff[t.id] < eff[d]:
+                        eff[d] = eff[t.id]; changed = True
+            if not changed:
+                break
+        out.sort(key=lambda t: (eff.get(t.id, t.priority), t.created_at or 0))
         return out
 
     def recover(self) -> None:

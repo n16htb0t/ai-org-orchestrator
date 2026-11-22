@@ -470,3 +470,16 @@ def test_integration_moving_further_after_sync_is_not_tampering(org):
     (wt / BE).write_text("sneaky\n"); o.git.commit_all(wt, "sneaky", "dev")
     with pytest.raises(GateBypassError, match="after gating"):
         o.gates.verify_for_integration(t, wt, 1, "medium")             # own post-gate change still caught
+
+
+def test_cancelled_dependency_no_longer_blocks_and_priority_flows_down(org):
+    o, _ = org
+    old = add(o, title="Superseded")
+    t = add(o, title="Needs old", depends_on=[old.id])
+    o.store.set_status(o.store.get_task(old.id), "cancelled")
+    assert t.id in [x.id for x in o.ready()] and old.id not in o.store.get_task(t.id).depends_on
+    base = add(o, title="Schema", priority=50)
+    other = add(o, title="Unrelated", priority=10)
+    add(o, title="Urgent API", priority=-6, depends_on=[base.id])
+    ids = [x.id for x in o.ready()]
+    assert ids.index(base.id) < ids.index(other.id)          # inherits the urgent dependent's priority
