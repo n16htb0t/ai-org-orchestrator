@@ -373,3 +373,17 @@ def test_request_to_wrong_department_is_rerouted_to_file_owner(org):
     assert len(reqs) == 1 and reqs[0].department == "api" and reqs[0].status == "completed"
     assert o.store.get_task(t.id).status == "completed"
     assert o.store.q("SELECT 1 FROM events WHERE type='request_rerouted'")
+
+
+def test_scheduler_parallelism_for_tasks_without_planned_paths(org):
+    o, _ = org
+    o.ex["max_parallel_per_department"] = 4
+    a = add(o, title="Edit service", description="change app/backend/app/service.py")
+    b = add(o, title="Edit other", description="change app/backend/app/other.py")
+    c = add(o, title="Edit service again", description="touch app/backend/app/service.py too")
+    assert o._can_start(b, [a])                    # different predicted files -> parallel
+    assert not o._can_start(c, [a])                # same predicted file -> serialized
+    x, y = add(o, title="Vague one"), add(o, title="Vague two")
+    assert not o._can_start(y, [x])                # unknown footprints stay serialized by default
+    o.ex["parallel_unknown_footprint"] = True
+    assert o._can_start(y, [x])

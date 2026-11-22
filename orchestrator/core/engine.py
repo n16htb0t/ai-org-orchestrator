@@ -1207,15 +1207,24 @@ class Orchestrator:
         same = [r for r in running_tasks if r.department == t.department]
         if len(same) >= int(self.ex.get("max_parallel_per_department", 2)):
             return False
-        mine = t.result.get("paths") or []
+        mine = t.result.get("paths") or self._paths_from_text(t)
+        loose = bool(self.ex.get("parallel_unknown_footprint", False))
         for r in same:
-            theirs = r.result.get("paths") or []
+            theirs = r.result.get("paths") or self._paths_from_text(r)
             if mine and theirs:
                 if self._paths_overlap(mine, theirs):
                     return False
-            elif t.kind == "work" and r.kind == "work":
+            elif t.kind == "work" and r.kind == "work" and not loose:
                 return False                    # unknown footprint in the same department: don't risk a conflict
         return True
+
+    def _paths_from_text(self, t: Task) -> list[str]:
+        """Predicted footprint for tasks without planned `paths`: file paths named in the title/description that
+        the department may write (conflicts are still resolved in place if the guess is incomplete)."""
+        toks = re.findall(r"[A-Za-z0-9_.\-]+(?:/[A-Za-z0-9_.\-*]+)+", f"{t.title} {t.description}")
+        out = [x.removeprefix("./").rstrip(".,;:)") for x in toks]
+        d = self.registry.departments.get(t.department)
+        return [x for x in dict.fromkeys(out) if d and self.perm.can_write(d.id, x.replace("*", "x"))][:30]
 
     def waiting_on_human(self) -> bool:
         return bool(self.store.q("SELECT 1 FROM approvals WHERE status='pending' LIMIT 1"))

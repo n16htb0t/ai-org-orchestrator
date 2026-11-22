@@ -67,6 +67,7 @@ max_proposals = 8
 [execution]
 max_parallel = 4              # concurrent agent runs
 max_parallel_per_department = 2   # plus: tasks whose predicted `paths` overlap never run together
+parallel_unknown_footprint = false  # true: tasks without predicted paths in one department also run together (conflicts resolved in place)
 wait_for_human = true         # keep running while items wait on a human (answers/approvals resume work at once)
 best_of_n_risks = []          # e.g. ["critical"]: two independent attempts, a reviewer judge keeps the better one
 quota_pause_min = 30          # when the model provider reports a usage limit without a reset time
