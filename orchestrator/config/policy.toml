@@ -77,6 +77,7 @@ parallel_unknown_footprint = true   # tasks without predicted paths in one depar
 wait_for_human = true         # keep running while items wait on a human (answers/approvals resume work at once)
 best_of_n_risks = []          # e.g. ["critical"]: two independent attempts, a reviewer judge keeps the better one
 quota_pause_min = 30          # when the model provider reports a usage limit without a reset time
+quota_probe_min = 10          # while paused for a usage limit, test the provider this often and resume as soon as it answers
 max_attempts = 3              # owner attempts per task before escalation
 agent_timeout_sec = 2400      # wall clock per agent run
 max_delegation_depth = 2      # PM -> lead -> specialist

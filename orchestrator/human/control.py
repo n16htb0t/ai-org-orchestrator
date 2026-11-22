@@ -32,8 +32,25 @@ class HumanControl:
             return True, "paused by a human"
         until = float(self.o.store.kv_get("pause_until") or 0)
         if until > time.time():
+            if self._quota_probe_ok():
+                self.o.store.kv_set("pause_until", "0")
+                self.o.store.event("quota_resumed_early", None, "orchestrator")
+                return False, ""
             return True, f"provider usage limit; resuming at {time.strftime('%H:%M', time.localtime(until))}"
         return False, ""
+
+    def _quota_probe_ok(self) -> bool:
+        """Reset times are often in another timezone or limits lift early: every `quota_probe_min` minutes send a
+        tiny request to the provider and resume as soon as it answers."""
+        every = float(self.o.ex.get("quota_probe_min", 10)) * 60
+        last = float(self.o.store.kv_get("quota_probe_at") or 0)
+        if every <= 0 or time.time() - last < every:
+            return False
+        self.o.store.kv_set("quota_probe_at", str(time.time()))
+        try:
+            return bool(self.o.probe_provider())
+        except Exception:   # noqa: BLE001 - a failed probe just means: still paused
+            return False
 
     def pause_for_quota(self, error: str) -> float:
         """Usage-limit errors are not task failures: pause the org until the provider's reset time."""

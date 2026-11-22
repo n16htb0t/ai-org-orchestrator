@@ -568,3 +568,16 @@ def test_carrier_runs_the_bundled_departments_checks(org):
     assert o.store.get_task(models.id).status == "completed"
     g = [g for g in o.store.gate_records(models.id) if g["gate"] == "dept_tests"][-1]
     assert g["decision"] == "PASS" and "DE-CHECK-RAN" in g["notes"]       # backend carrier ran data-eng's check
+
+
+def test_usage_limit_pause_ends_early_when_provider_answers(org):
+    o, mock = org
+    o.ex["quota_probe_min"] = 10
+    o.control.pause_for_quota("You've hit your limit · resets 11pm")
+    o.store.kv_set("quota_probe_at", "0")
+    o.probe_provider = lambda: False
+    assert o.control.paused()[0]                                  # still limited
+    o.store.kv_set("quota_probe_at", "0")
+    o.probe_provider = lambda: True
+    assert o.control.paused() == (False, "")                      # provider answers: resume early
+    assert o.store.q("SELECT 1 FROM events WHERE type='quota_resumed_early'")

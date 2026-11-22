@@ -22,6 +22,7 @@ def make_policy():
     p["execution"]["max_parallel"] = 2
     p["budgets"]["enabled"] = True                         # budget tests exercise the caps; real default is off
     p["execution"]["adaptive_parallelism"] = False         # tests must not depend on this machine's load
+    p["execution"]["quota_probe_min"] = 0                  # no early-resume probes unless a test asks for them
     p["github"] = {"push": False, "sync": False}
     p["execution"]["wait_for_human"] = False
     p["gates"]["medium"] = ["dept_tests", "qa", "review"]   # classic pipeline; new gates have their own tests

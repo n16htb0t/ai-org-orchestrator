@@ -1235,6 +1235,19 @@ class Orchestrator:
     def waiting_on_human(self) -> bool:
         return bool(self.store.q("SELECT 1 FROM approvals WHERE status='pending' LIMIT 1"))
 
+    def probe_provider(self) -> bool:
+        """One tiny call to the default provider: True when it answers (used to end a usage-limit pause early)."""
+        from ..providers.base import AgentCall as _Call
+        route = self.router.route("cheap", "work", 1, None)
+        provider = self.provider if self.providers.fixed is not None else self.providers.get(self.router.provider)
+        call = _Call(agent_id="probe", department="orchestrator", system_prompt="Reply with ok.",
+                     prompt="Reply with the single word ok.", cwd=self.state_dir, model=route.model, fallback_model=None,
+                     schema={"type": "object", "properties": {"ok": {"type": "string"}}, "required": ["ok"]},
+                     tools=[], bash_allow=[], budget_usd=0, timeout_sec=90, purpose="quota_probe", task_id="probe",
+                     log_path=None, sandbox_rw=None)
+        res = provider.run(call)
+        return bool(res.ok) and res.error_class != "quota"
+
     def parallel_limits(self) -> tuple[int, int]:
         """(max agents, max per department). "auto" sizes them to this machine: ~1 agent per CPU core, bounded by
         memory (each agent + its checks ~2.5 GB) and execution.max_parallel_cap; per department = half of that."""
