@@ -374,9 +374,37 @@ class Orchestrator:
                 except OSError:
                     pass
 
+    def _hand_to_dependent(self, task: Task, reason: str) -> bool:
+        """Out of attempts, but a task in another department waits on this one: the pair probably only works
+        together (e.g. a migration and the ORM models). Bundle this work into that dependent instead of failing;
+        its gates (incl. this department's checks) verify the combined change. Once per task."""
+        if task.result.get("handed_to") or not task.branch or not self.git.branch_diff_paths(task.branch) \
+                or not self.ex.get("hand_failed_work_to_dependent", True):
+            return False
+        deps = [t for t in self.store.tasks() if task.id in t.depends_on and t.department != task.department
+                and t.status not in ("completed", "cancelled", "failed") and t.kind == "work"]
+        if not deps:
+            return False
+        carrier = deps[0]
+        carrier.depends_on = [d for d in carrier.depends_on if d != task.id]
+        self.store.save_task(carrier)
+        self._bundle(carrier, [task.id], f"{task.id} could not pass alone: {reason}")
+        task.result["handed_to"] = carrier.id
+        task.attempts = 0
+        task.depends_on = list(dict.fromkeys(task.depends_on + [carrier.id]))
+        self.store.save_task(task)
+        self.store.set_status(task, "backlog", reason=f"handed to {carrier.id}: merges together with it")
+        c = self.store.get_task(carrier.id)
+        if c.status == "blocked":
+            self.store.set_status(c, "backlog", reason=f"carries {task.id}")
+        self.store.event("handed_to_dependent", task.id, "orchestrator", carrier=carrier.id, reason=reason[:200])
+        return True
+
     def _reject(self, task: Task, reason: str, feedback: str) -> None:
         task.feedback.append(feedback[:3000])
         self.store.event("rejected", task.id, "orchestrator", reason=reason)
+        if task.attempts >= int(self.ex["max_attempts"]) and self._hand_to_dependent(task, reason):
+            return
         if task.attempts >= int(self.ex["max_attempts"]):
             self.store.set_status(task, "failed", reason=f"attempts exhausted: {reason}")
             self.store.add_message("orchestrator", "project-management", "escalation", task.id,

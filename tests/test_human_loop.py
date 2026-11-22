@@ -615,3 +615,29 @@ def test_bundle_carrier_may_edit_partner_department_files(org):
     assert o.store.get_task(carrier.id).status == "completed" and o.store.get_task(mig.id).status == "completed"
     assert "re-chained" in show(o, "integration", MIG)
     assert "evil" not in show(o, "integration", ".ai-org/config/policy.toml")
+
+
+def test_failing_work_is_handed_to_a_dependent_in_another_department(org):
+    o, mock = org
+    mig = add(o, title="Migration 0010", department="data-engineering")
+    models = add(o, title="Models for 0010", depends_on=[mig.id])
+
+    def w(c):
+        if c.department == "data-engineering":
+            write(c, MIG, "rev = '0010'\n")
+        else:
+            write(c, MODELS, "class Post: ...\n")
+        return done()
+    mock.on(lambda c: c.purpose == "work", w)
+    seen = {"de": 0}
+
+    def qa(c):                                    # the migration alone fails QA; with the models it passes
+        if c.task_id == mig.id and not o.store.get_task(mig.id).result.get("handed_to"):
+            seen["de"] += 1
+            return {"decision": "FAIL", "summary": "drift", "issues": [{"severity": "P1", "title": "model drift"}]}
+        return {"decision": "PASS", "summary": "ok", "issues": []}
+    mock.on(lambda c: c.purpose == "gate_qa", qa)
+    o.run()
+    assert o.store.get_task(mig.id).result.get("handed_to") == models.id
+    assert o.store.get_task(models.id).status == "completed" and o.store.get_task(mig.id).status == "completed"
+    assert show(o, "integration", MIG) == "rev = '0010'"
