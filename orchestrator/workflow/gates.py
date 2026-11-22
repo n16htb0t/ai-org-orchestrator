@@ -403,7 +403,10 @@ class GatePipeline:
         gate_globs = []
         for role in ("qa", "review", "security", "supervisor"):
             gate_globs += self._gate_dept(role, task).write
-        tampered = [p for p in after if p and not matches(p, gate_globs)]
+        # changes that only bring the branch level with integration (merged in after gating) are not tampering:
+        # only paths where HEAD still differs from integration can carry post-gate implementation changes
+        vs_int = set(self.o.git.run("diff", "--name-only", self.o.git.int_ref, "HEAD", "--", cwd=wt).splitlines())
+        tampered = [p for p in after if p and p in vs_int and not matches(p, gate_globs)]
         if tampered:
             raise GateBypassError(f"{task.id}: implementation changed after gating: {tampered}")
 

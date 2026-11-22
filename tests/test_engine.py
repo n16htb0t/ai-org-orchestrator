@@ -430,3 +430,22 @@ def test_budgets_off_means_no_money_caps(org):
     t = add(o)
     o.run()
     assert o.store.get_task(t.id).status == "completed"             # never blocked on money
+
+
+def test_syncing_with_integration_after_gating_is_not_tampering(org):
+    o, mock = org
+    t = add(o)
+    t.branch = f"dept/backend/{t.id}"
+    wt = o.git.worktree(t.id, t.branch)
+    (wt / BE).parent.mkdir(parents=True, exist_ok=True)
+    (wt / BE).write_text("x\n")
+    t.result["work_sha"] = o.git.commit_all(wt, "w", "dev")
+    for g in ("dept_tests", "qa", "review"):
+        o.store.record_gate(t.id, 1, g, "x", "PASS", None)
+    other = o.git.worktree("other", "dept/frontend/other")             # another task merges first
+    (other / "app/frontend/src/x.ts").parent.mkdir(parents=True, exist_ok=True)
+    (other / "app/frontend/src/x.ts").write_text("export {}\n")
+    o.git.ff_integration(o.git.commit_all(other, "other", "dev"))
+    ok, _ = o.git.sync_with_integration(wt)                             # the branch catches up after gating
+    assert ok
+    o.gates.verify_for_integration(t, wt, 1, "medium")                  # no GateBypassError
