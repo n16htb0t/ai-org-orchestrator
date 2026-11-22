@@ -384,6 +384,7 @@ def test_scheduler_parallelism_for_tasks_without_planned_paths(org):
     assert o._can_start(b, [a])                    # different predicted files -> parallel
     assert not o._can_start(c, [a])                # same predicted file -> serialized
     x, y = add(o, title="Vague one"), add(o, title="Vague two")
-    assert not o._can_start(y, [x])                # unknown footprints stay serialized by default
-    o.ex["parallel_unknown_footprint"] = True
+    o.ex["parallel_unknown_footprint"] = False
+    assert not o._can_start(y, [x])                # strict mode: unknown footprints serialized
+    o.ex["parallel_unknown_footprint"] = True      # default: they run together
     assert o._can_start(y, [x])
