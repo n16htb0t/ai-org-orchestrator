@@ -18,6 +18,11 @@
 
 </div>
 
+<p align="center">
+  <img src="docs/images/dashboard-org-chart.png" alt="Headless Inc. dashboard: org chart with 189 agents in 19 departments, you at the top" width="900">
+  <br><sub>The dashboard's org chart: you at the top, then the orchestrator, the Project Manager and 19 department leads.</sub>
+</p>
+
 ---
 
 Most AI coding tools give you **one agent** and hope for the best. **Headless Inc.** gives you an **organization**:
@@ -113,6 +118,11 @@ QA · Independent Review · Security & Privacy · DevOps · SRE · Documentation
 
 Every agent has a name and a role (*"Rosa · Backend Architect"*) and may only write inside its department's
 files. That rule is checked on the real git diff, not just asked for in a prompt.
+
+<p align="center">
+  <img src="docs/images/dashboard-departments.png" alt="Departments page: each department's lead, agents, work done, rework rate and spend against budget" width="900">
+  <br><sub>Departments: every team's lead, headcount, progress, rework rate and spend against its budget.</sub>
+</p>
 
 **What your project repo looks like.** The product and the company that builds it are kept apart:
 
