@@ -4,7 +4,7 @@
 
 ### Hand it a `PLAN.md`. Get a whole AI software company that builds it, and you're the boss.
 
-19 departments · ~190 named AI agents · real quality gates · one GitHub repo · **you hold the final say**
+Designs its own team · up to 19 departments · ~190 named AI agents · real quality gates · **you hold the final say**
 
 ![Python](https://img.shields.io/badge/python-3.11%2B-blue)
 ![License](https://img.shields.io/badge/license-MIT-green)
@@ -21,7 +21,7 @@
 
 <p align="center">
   <img src="docs/images/dashboard-org-chart.png" alt="Headless Inc. dashboard: org chart with 189 agents in 19 departments, you at the top" width="900">
-  <br><sub>The dashboard's org chart: you at the top, then the orchestrator, the Project Manager and 19 department leads.</sub>
+  <br><sub>The dashboard's org chart: you at the top, then the orchestrator, the Project Manager and the department leads (here the full bench of 19).</sub>
 </p>
 
 ---
@@ -29,8 +29,9 @@
 ## 🤔 What is this, in 30 seconds?
 
 - **You write** a `PLAN.md`: what you want built, in plain words.
-- **It hires** a full AI software company for that plan: product, architecture, backend, frontend, QA, security,
-  DevOps and more, each agent with a name and a job.
+- **It designs its own team** for that plan: it picks the departments and specialists the project needs from a
+  bench of 19 departments (product, architecture, backend, frontend, QA, security, DevOps and more), each agent with
+  a name and a job.
 - **They build it** in parallel, check each other's work and open real pull requests on a real GitHub repo (with `--github`).
 - **You decide.** Nothing important ships without your OK, and you can stop, redirect or overrule anyone.
 
@@ -47,7 +48,9 @@ Say your plan is *"a team task tracker with an API, a web UI, logins and a weekl
 
 1. **The Chief Product Officer reads your plan** and writes a proper spec with numbered requirements.
    You approve the vision (or pass `--yes` to skip ahead).
-2. **The Org Designer staffs the company** for *this* project: which departments, which specialists, which skills.
+2. **The Org Designer builds the team** for *this* project. No web UI in the plan? Frontend and UI/UX are switched
+   off. Need a payments expert? A specialist is hired. It also suggests skills. Product, Project Management, QA,
+   Review and Security can never be cut. The new org chart waits for your OK, then it's applied.
 3. **The Project Manager breaks it into milestones and tasks**, each with an owner, dependencies, acceptance criteria
    and the files it will touch.
 4. **Teams build in parallel.** *Rosa · Backend Architect* writes the API on its own branch while the frontend team
@@ -124,7 +127,7 @@ pause/resume, stop/retry, unblock, override, adding tasks, scouting and memory.
 ```mermaid
 flowchart LR
     P[📄 PLAN.md] --> S[Spec<br/>numbered requirements]
-    S --> O[Org design<br/>19 departments]
+    S --> O[Org Designer<br/>picks the team]
     O --> M[Milestone plans<br/>owners · deps · acceptance criteria]
     M --> B[Parallel build<br/>worktree + branch per task]
     B --> G{Quality gates<br/>tests · CI · QA · review · security}
@@ -161,7 +164,7 @@ There are great tools in this space. Here's where this one sits:
 | If you use… | You get… | Headless Inc. adds… |
 |---|---|---|
 | A single coding agent (Codex, OpenHands, SWE-agent) | one agent loop on your repo | a whole team, working in parallel, checking each other's work |
-| An agent framework (CrewAI, LangGraph, AutoGen) | building blocks to design your own org | the org already designed, staffed and governed. Write a plan and go |
+| An agent framework (CrewAI, LangGraph, AutoGen) | building blocks to design your own org | an org that **designs itself** for each project, staffed and governed. Write a plan and go |
 | A role-play "AI company" (MetaGPT, ChatDev) | roles that follow a script in a chat | roles **enforced on the real repo**: write scopes on the git diff, gates that can't edit what they judge, no self-approval |
 | A fleet runner (parallel agents on worktrees) | many agents, PRs, a review lane | a full SDLC: spec → traceability matrix → risk-tiered gates → defect lifecycle → release |
 
@@ -174,7 +177,8 @@ Full write-up, including where others are ahead: [Competitive analysis](docs/COM
 | ✅ **Honest quality** | Risk-based gates: department tests, CI, QA, independent review, security, supervisor or human merge approval. A tamper check between gating and merge. Defect lifecycle (P0–P4) and a requirements traceability matrix. |
 | 🔒 **Real isolation** | A git worktree and branch per task. Bubblewrap OS sandbox on Linux (writes only to the task; `~/.ssh` and other secrets hidden). Write scope enforced on the real diff and in CI. |
 | 🏎️ **Fast and cheap** | Parallelism sized to your machine (~1 agent per CPU core within RAM). Tasks touching the same files never run together. Risk-tiered models, cost forecasts, optional budgets, pause/auto-resume on usage limits. |
-| 🧠 **It learns** | Team memory (lessons from rejections, agent learnings, your facts), 10 built-in skills plus [your own](#-skills-built-in-and-your-own), per department or per agent; specialists hired at runtime. |
+| 🏗️ **Self-organizing** | An Org Designer agent reads your spec and shapes the org for that project: switches off departments you don't need, adds specialists or whole departments you do, suggests skills. Core safety teams can't be removed, and you approve the new org before it applies (or set `[org] auto_apply`). Agents can also request specialists at runtime. |
+| 🧠 **It learns** | Team memory (lessons from rejections, agent learnings, your facts), 10 built-in skills plus [your own](#-skills-built-in-and-your-own), per department or per agent. |
 | 🐙 **GitHub-native** | One PR per task with gate decisions as comments, issues for defects and questions, issue intake (label `orch`), comment commands, releases. |
 | 🔌 **Any model** | Claude Code by default; any OpenAI-compatible API (OpenAI, Ollama, OpenRouter, Groq, Gemini…); Codex, Gemini, OpenCode and Aider CLIs. Provider per department, with failover. |
 | 📊 **See everything** | Dashboard with live agents and transcripts, research reports and diffs, task tree / graph / table, org chart, quality, costs and context, memory and skills. |
@@ -240,6 +244,10 @@ single agent. In return, you get work that was tested and reviewed. Use cheaper 
 pauses the org on spend spikes and flags slow runs and rework loops.
 
 **What if my machine restarts mid-build?** Run the same command again. State is saved and it resumes.
+
+**Does it always use all 19 departments?** No. The Org Designer keeps only what your project needs (plus the
+safety teams that are always on) and can add specialists. You approve the team, and can reshape it later: rerun
+the Org Designer with `orch staff`, or edit `departments.toml` yourself.
 
 **Can my team use it?** Yes. Add humans with roles (owner, maintainer, reviewer, observer) and steer from GitHub with
 `/approve`, `/changes`, `/hold`, `/stop`, `/retry`, `/answer`, `/note` comments.
