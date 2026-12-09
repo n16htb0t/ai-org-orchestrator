@@ -11,10 +11,11 @@
 ![Dependencies](https://img.shields.io/badge/dependencies-zero%20(stdlib%20only)-brightgreen)
 ![Claude Code](https://img.shields.io/badge/runs%20on-Claude%20Code-d97757)
 ![MCP](https://img.shields.io/badge/MCP-19%20tools-purple)
+![Skills](https://img.shields.io/badge/skills-10%20built--in%20%2B%20your%20own-orange)
 ![Stars](https://img.shields.io/github/stars/n16htb0t/headless-inc?style=social)
 
 [Quickstart](#-quickstart) · [Example](#-what-a-planmd-looks-like) · [How it works](#-how-it-works) ·
-[Why this one](#-why-headless-inc) · [Features](#-what-you-get) · [Commands](#-commands) · [FAQ](#-faq)
+[Why this one](#-why-headless-inc) · [Features](#-what-you-get) · [Skills](#-skills-built-in-and-your-own) · [Commands](#-commands) · [FAQ](#-faq)
 
 </div>
 
@@ -169,12 +170,56 @@ Working as a team? Add humans with roles (owner, maintainer, reviewer, observer)
 | ✅ **Honest quality** | Risk-based gates: department tests, CI, QA, independent review, security, supervisor or human merge approval. A tamper check between gating and merge. Defect lifecycle (P0–P4) and a requirements traceability matrix. |
 | 🔒 **Real isolation** | A git worktree and branch per task. Bubblewrap OS sandbox on Linux (writes only to the task; `~/.ssh` and other secrets hidden). Write scope enforced on the real diff and in CI. |
 | 🏎️ **Fast and cheap** | Parallelism sized to your machine (~1 agent per CPU core within RAM). Tasks touching the same files never run together. Risk-tiered models, cost forecasts, optional budgets, pause/auto-resume on usage limits. |
-| 🧠 **It learns** | Team memory (lessons from rejections, agent learnings, your facts), skills per department (TDD, debugging, verification, UI design, lean code), specialists hired at runtime. |
+| 🧠 **It learns** | Team memory (lessons from rejections, agent learnings, your facts), 10 built-in skills plus [your own](#-skills-built-in-and-your-own), per department or per agent; specialists hired at runtime. |
 | 🐙 **GitHub-native** | One PR per task with gate decisions as comments, issues for defects and questions, issue intake (label `orch`), comment commands, releases. |
 | 🔌 **Any model** | Claude Code by default; any OpenAI-compatible API (OpenAI, Ollama, OpenRouter, Groq, Gemini…); Codex, Gemini, OpenCode and Aider CLIs. Provider per department, with failover. |
 | 📊 **See everything** | Dashboard with live agents and transcripts, research reports and diffs, task tree / graph / table, org chart, quality, costs and context, memory and skills. |
 | 🛰️ **Watches the market** | `orch scout` scans competitors and open source and proposes ideas for your Vision Board. You accept or reject. |
 | 🧪 **Benchmarked** | `orch eval` builds reference plans end to end and scores them with hidden tests. |
+
+## 🧩 Skills: built in, and your own
+
+Skills are reusable instruction packs in Claude Code's `SKILL.md` format, given to the departments that need
+them. They work with **every provider**, not just Claude.
+
+**10 skills come built in**, and every new project gets its own copy, so you can edit them per project:
+
+| Skill | What it teaches | Who gets it |
+|---|---|---|
+| `test-driven-development` | write the failing test first | all code departments |
+| `systematic-debugging` | find the root cause before fixing | code departments, QA |
+| `verification-before-completion` | prove it works with real output before saying "done" | code departments, QA |
+| `receiving-code-review` / `requesting-code-review` | handle gate feedback; the reviewer's rubric | code departments / reviewers |
+| `writing-plans` | turn goals into concrete plans | Project Management |
+| `brainstorming` | explore options before committing | Product |
+| `impeccable` | polished, accessible UI design | Frontend, UI/UX |
+| `ponytail` / `ponytail-review` | the smallest complete change: less code, fewer tokens | code departments, Maintenance / reviewers, QA |
+
+From [obra/superpowers](https://github.com/obra/superpowers), [pbakaus/impeccable](https://github.com/pbakaus/impeccable)
+and [DietrichGebert/ponytail](https://github.com/DietrichGebert/ponytail), adapted to work inside the org.
+
+**Bring your own.** Already have Claude Code skills? Hand them to a whole department in one command:
+
+```bash
+orch skill add ~/.claude/skills/fastapi-patterns --department backend
+```
+
+Or write one yourself. It's just markdown:
+
+```markdown
+---
+name: fastapi-patterns
+description: Use when adding FastAPI endpoints - routing, dependencies, error responses
+---
+Your team's rules, patterns and examples go here.
+```
+
+Give skills to the **whole org** (`[skills] global`), a **department**, or **one specialist** (e.g. an
+"Authentication Engineer" with an `oauth-hardening` skill).
+
+**They don't bloat prompts.** Each agent sees only a one-line index of its skills and opens the full file only when
+the task needs it, so an unused skill costs a single line. After discovery, the Org Designer can also suggest skills
+for your project; installing them is your call. More: [Skills guide](docs/SKILLS.md).
 
 ## 🛠 Commands
 
