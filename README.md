@@ -1,52 +1,189 @@
-# orchestrator — an AI software company you run from a PLAN.md
+<div align="center">
 
-Give it a `PLAN.md`. It creates one GitHub repository for the project, designs and staffs an AI organization for
-it (19 departments, ~190 named agents such as "Rosa · Backend Architect"), turns the plan into an official
-specification, plans milestones and builds the project through enforced ownership boundaries and quality gates.
-**You are the Project Owner: the supreme authority above the whole organization.**
+# 🏢 Headless Inc.
 
-Goals: fast, parallel, token-efficient, honest (nothing is "done" unless verified), and always under human control.
+### Hand it a `PLAN.md`. Get a whole AI software company that builds it, and you're the boss.
 
-## Quickstart
+19 departments · ~190 named AI agents · real quality gates · one GitHub repo · **you hold the final say**
+
+![Python](https://img.shields.io/badge/python-3.11%2B-blue)
+![License](https://img.shields.io/badge/license-MIT-green)
+![Dependencies](https://img.shields.io/badge/dependencies-zero%20(stdlib%20only)-brightgreen)
+![Claude Code](https://img.shields.io/badge/runs%20on-Claude%20Code-d97757)
+![MCP](https://img.shields.io/badge/MCP-19%20tools-purple)
+![Stars](https://img.shields.io/github/stars/n16htb0t/headless-inc?style=social)
+
+[Quickstart](#-quickstart) · [Example](#-what-a-planmd-looks-like) · [How it works](#-how-it-works) ·
+[Why this one](#-why-headless-inc) · [Features](#-what-you-get) · [Commands](#-commands) · [FAQ](#-faq)
+
+</div>
+
+<p align="center">
+  <img src="docs/images/dashboard-org-chart.png" alt="Headless Inc. dashboard: org chart with 189 agents in 19 departments, you at the top" width="900">
+  <br><sub>The dashboard's org chart: you at the top, then the orchestrator, the Project Manager and 19 department leads.</sub>
+</p>
+
+---
+
+Most AI coding tools give you **one agent** and hope for the best. **Headless Inc.** gives you an **organization**:
+product managers write the spec, architects plan milestones, backend and frontend teams build in parallel, and
+QA, independent reviewers and security gate every change. Nothing counts as done until it is verified.
+
+You are the **Project Owner**, the top authority over the whole org. Approve, reject, redirect, pause or
+override anything, from a dashboard, the CLI, GitHub comments or right inside Claude Code.
+
+```text
+PLAN.md ──► spec ──► org design ──► milestones ──► parallel build ──► gates ──► merge ──► your sign-off ──► release
+```
+
+> **No API key needed.** Agents run as headless Claude Code sessions (that's the "Headless").
+> **No dependencies.** Pure Python standard library.
+
+## ⚡ Quickstart
+
+**You need:** Python 3.11+, `git`, and Claude Code logged in. Optional: `gh` logged in (GitHub sync) and
+`bwrap` (OS sandbox, Linux only).
 
 ```bash
-git clone <this repo> && cd orchestration          # Python >= 3.11, stdlib only; Claude Code logged in
+git clone https://github.com/n16htb0t/headless-inc.git && cd headless-inc
+
 python3 -m orchestrator build path/to/PLAN.md --dest ../MyProject --name "My Project" --github --yes
-python3 -m orchestrator -C ../MyProject dashboard   # http://127.0.0.1:8765 — start at "Needs you"
+python3 -m orchestrator -C ../MyProject dashboard     # open http://127.0.0.1:8765, start at "Needs you"
 ```
 
-`orch` = `python3 -m orchestrator` (or `uv tool install -e .` for an `orch` command). Agents run as headless
-Claude Code sessions, so no API key is needed; other providers are optional.
-
-### Drive it from Claude Code
-```bash
-python3 -m orchestrator -C ../MyProject claude-setup   # writes .mcp.json + /orch command into the project
-cd ../MyProject && claude                              # approve the "orch" MCP server, then type /orch
-```
-19 MCP tools: status, tasks, inbox, approve, request changes, answer, note, directive, pause/resume, stop/retry,
-unblock, override, add task, scout, memory, run in background.
-
-## What it does
-
-| Area | What you get |
+| Flag | Meaning |
 |---|---|
-| Pipeline | discovery (spec: `.ai-org/spec/PROJECT_*.md`) → org design for this project → milestone plans (owners, acceptance criteria, REQ refs, deps, file paths) → parallel build → gates → integration → your milestone sign-off → release (tag + GitHub Release) |
-| Human authority | Inbox ("Needs you"); approve / request changes; notes on tasks, org-wide directives; agents ask you questions; pause, stop, retry, cancel, override any gate; revert a merged task; several humans with roles (owner, maintainer, reviewer, observer) |
-| Quality | risk-based gates: department tests, CI checks, QA (or combined QA+review), independent review, security, supervisor or human merge approval; tamper check between gating and merge; honest defect lifecycle (P0–P4) and traceability matrix |
-| Isolation | git worktree + branch per task; bubblewrap OS sandbox (writes only to the task, secrets like `~/.ssh` hidden); write scope enforced on the real diff and in CI; gate agents cannot change the implementation or gate their own work |
-| Speed and cost | multi-agent sized to the machine by default (`max_parallel = "auto"`: ~1 agent per CPU core within RAM, half of that per department; new agents wait while the machine is overloaded), path-aware scheduling (tasks touching the same files never run together; footprints predicted from the plan or the task text), in-place conflict resolution, risk-tiered models, optional money budgets (`[budgets] enabled`, off by default) with in-flight reservations, cost forecast, provider usage-limit pause/auto-resume, watchdog (slow runs, rework loops, spend spikes, stale approvals) |
-| Learning | team memory (lessons from rejections, agent learnings, your facts), skills per department (Superpowers TDD/debugging/verification, Impeccable UI, Ponytail lean code), runtime hiring of specialists |
-| GitHub | PR per task with gate decisions as comments, issues for defects / questions / requests, issue intake (label `orch`), comment commands `/approve /changes /hold /unhold /stop /retry /answer /note` (per role), releases |
-| Providers | Claude Code (default), any OpenAI-compatible API (OpenAI, Ollama, OpenRouter, Groq, Gemini…), Codex / Gemini / OpenCode / Aider CLIs; per-department provider and failover |
-| Insight | dashboard: Needs you, Live agents with transcripts, Showcase (research reports, code diffs), Tasks (tree / graph / table), Org chart, Departments, Quality, Costs & context, Memory & skills |
-| Benchmark | `orch eval`: builds reference plans end to end and scores them with hidden tests |
+| `--dest` / `--name` | where to create the project and what to call it |
+| `--github` | create a private GitHub repo, push and protect branches (`--public` for a public one) |
+| `--yes` | pre-approve the vision gate; without it, discovery waits for your OK |
+| `--milestones M1,M2` | build only these milestones |
 
-## Commands (`orch -C <project> …`)
+Stopped or crashed? Run the same command again: state survives and it picks up where it left off.
+
+Want a short command? `uv tool install -e .` gives you `orch` (the same as `python3 -m orchestrator`).
+
+### 🤖 Or run your company from inside Claude Code
+
+```bash
+orch -C ../MyProject claude-setup    # writes .mcp.json and a /orch command into the project
+cd ../MyProject && claude            # approve the "orch" MCP server, then type /orch
+```
+
+Then just talk to it: *"what's waiting on me?"*, *"approve the backend task"*, *"tell the frontend team to use
+Tailwind"*, *"pause everything"*. 19 MCP tools cover status, tasks, inbox, approvals, answers, notes, directives,
+pause/resume, stop/retry, unblock, override, adding tasks, scouting and memory.
+
+## 📄 What a PLAN.md looks like
+
+Plain markdown: what you want, the rules, and the milestones. This one ships with the repo as a benchmark
+(`orchestrator/evals/suites/wordfreq/PLAN.md`):
+
+```markdown
+# WordFreq — Plan
+
+A tiny command-line tool and library that reports the most frequent words in text.
+
+## Requirements
+- Python 3.11+, standard library only. Package at `app/wordfreq/` with a CLI
+  `python -m wordfreq [--top N] [--ignore-case] [--stopwords FILE] [FILE ...]` (stdin when no FILE).
+- `top_words(counts, n)`: highest count first, ties alphabetical.
+- CLI prints one `word<TAB>count` per line; exit code 2 with a clear message on a missing file.
+- Tests with pytest under `app/wordfreq/tests/`.
+
+## Milestones
+1. M1 Core library + CLI + tests.
+```
+
+From that, the org writes an official spec with numbered requirements, plans tasks with owners, dependencies and
+acceptance criteria, builds them, gates them, and asks you to sign off the milestone.
+
+## 🧭 How it works
+
+```mermaid
+flowchart LR
+    P[📄 PLAN.md] --> S[Spec<br/>numbered requirements]
+    S --> O[Org design<br/>19 departments]
+    O --> M[Milestone plans<br/>owners · deps · acceptance criteria]
+    M --> B[Parallel build<br/>worktree + branch per task]
+    B --> G{Quality gates<br/>tests · CI · QA · review · security}
+    G -- rejected, with feedback --> B
+    G -- passed --> I[Integration + merge]
+    I --> Y[👤 Your milestone sign-off]
+    Y --> R[🚀 Tag + GitHub Release]
+```
+
+**The org chart.** Project Management · Product & Business Analysis · Research · Competitive Intelligence ·
+Architecture · UI/UX · Backend · Frontend · API · AI/ML Engineering · Data Engineering · Merger & Integration ·
+QA · Independent Review · Security & Privacy · DevOps · SRE · Documentation · Maintenance.
+
+Every agent has a name and a role (*"Rosa · Backend Architect"*) and may only write inside its department's
+files. That rule is checked on the real git diff, not just asked for in a prompt.
+
+<p align="center">
+  <img src="docs/images/dashboard-departments.png" alt="Departments page: each department's lead, agents, work done, rework rate and spend against budget" width="900">
+  <br><sub>Departments: every team's lead, headcount, progress, rework rate and spend against its budget.</sub>
+</p>
+
+**What your project repo looks like.** The product and the company that builds it are kept apart:
+
+```text
+MyProject/
+├── app/        # the product only: code, tests, infrastructure, docs
+└── .ai-org/    # the company: spec, config, departments, tasks, quality, reviews, vision board
+```
+
+## 🆚 Why Headless Inc.?
+
+There are great tools in this space. Here's where this one sits:
+
+| If you use… | You get… | Headless Inc. adds… |
+|---|---|---|
+| A single coding agent (Codex, OpenHands, SWE-agent) | one agent loop on your repo | a whole team, working in parallel, checking each other's work |
+| An agent framework (CrewAI, LangGraph, AutoGen) | building blocks to design your own org | the org already designed, staffed and governed. Write a plan and go |
+| A role-play "AI company" (MetaGPT, ChatDev) | roles that follow a script in a chat | roles **enforced on the real repo**: write scopes on the git diff, gates that can't edit what they judge, no self-approval |
+| A fleet runner (parallel agents on worktrees) | many agents, PRs, a review lane | a full SDLC: spec → traceability matrix → risk-tiered gates → defect lifecycle → release |
+
+Full write-up, including where others are ahead: [Competitive analysis](docs/COMPETITIVE_ANALYSIS.md).
+
+## 👑 Your job as Project Owner
+
+You don't babysit agents. You make the calls only you can make:
+
+1. **Check the inbox.** Everything waiting on you sits in one place ("Needs you"): the vision, risky merges,
+   milestone sign-offs, releases, budget calls, and questions from agents.
+2. **Only real decisions reach you.** Before an agent's question gets to you, its department lead screens it.
+   Technical questions are answered by the lead; you get owner decisions only, with context, 2–4 options and a
+   recommendation.
+3. **Steer.** Add a note to one task, or a directive the whole org follows ("no new dependencies").
+4. **Say no.** Request changes and your note goes back to the team as feedback. Pause, stop, retry, cancel,
+   override a gate or revert a merged task at any time.
+5. **Ship.** Approve the release and it merges to `main`, tags and publishes a GitHub Release.
+
+Working as a team? Add humans with roles (owner, maintainer, reviewer, observer) and steer from GitHub with
+`/approve`, `/changes`, `/hold`, `/stop`, `/retry`, `/answer`, `/note` comments.
+
+## ✨ What you get
+
+| | |
+|---|---|
+| ✅ **Honest quality** | Risk-based gates: department tests, CI, QA, independent review, security, supervisor or human merge approval. A tamper check between gating and merge. Defect lifecycle (P0–P4) and a requirements traceability matrix. |
+| 🔒 **Real isolation** | A git worktree and branch per task. Bubblewrap OS sandbox on Linux (writes only to the task; `~/.ssh` and other secrets hidden). Write scope enforced on the real diff and in CI. |
+| 🏎️ **Fast and cheap** | Parallelism sized to your machine (~1 agent per CPU core within RAM). Tasks touching the same files never run together. Risk-tiered models, cost forecasts, optional budgets, pause/auto-resume on usage limits. |
+| 🧠 **It learns** | Team memory (lessons from rejections, agent learnings, your facts), skills per department (TDD, debugging, verification, UI design, lean code), specialists hired at runtime. |
+| 🐙 **GitHub-native** | One PR per task with gate decisions as comments, issues for defects and questions, issue intake (label `orch`), comment commands, releases. |
+| 🔌 **Any model** | Claude Code by default; any OpenAI-compatible API (OpenAI, Ollama, OpenRouter, Groq, Gemini…); Codex, Gemini, OpenCode and Aider CLIs. Provider per department, with failover. |
+| 📊 **See everything** | Dashboard with live agents and transcripts, research reports and diffs, task tree / graph / table, org chart, quality, costs and context, memory and skills. |
+| 🛰️ **Watches the market** | `orch scout` scans competitors and open source and proposes ideas for your Vision Board. You accept or reject. |
+| 🧪 **Benchmarked** | `orch eval` builds reference plans end to end and scores them with hidden tests. |
+
+## 🛠 Commands
+
+All commands take `orch -C <project> …`.
 
 | Command | Purpose |
 |---|---|
 | `build PLAN.md --dest D --name N [--github] [--yes] [--milestones M1,M2]` | full pipeline, milestone by milestone |
-| `status [--tasks]` · `review` · `questions` · `forecast [--milestone M]` · `events [--task T]` | see what's happening and what waits on you |
+| `status [--tasks]` · `review` · `questions` · `forecast [--milestone M]` · `events [--task T]` | see what's happening and what's waiting on you |
 | `approve APR [--note]` · `changes APR --note` · `answer APR "…"` · `override T` | decide |
 | `note T "…" [--restart]` · `directive add/list/remove` · `memory add/list` | steer |
 | `pause` · `resume` · `stop T` · `retry T` · `unblock T` · `cancel T` · `revert T --reason` | control |
@@ -57,23 +194,66 @@ unblock, override, add task, scout, memory, run in background.
 
 Global options: `-C <project>` (or `$ORCH_REPO`), `--as <human>` (or `$ORCH_AS`) to act as another configured human.
 
-## Docs
-[User guide](docs/USER_GUIDE.md) (solo developer and team) · [Architecture](docs/ARCHITECTURE.md) ·
-[Providers](docs/PROVIDERS.md) · [Skills](docs/SKILLS.md) · [User stories with status](docs/USER_STORIES.md) ·
-[Competitive analysis](docs/COMPETITIVE_ANALYSIS.md)
+## ⚙️ Configuration
 
-## Configuration
-Per project, in the project repo: `.ai-org/config/departments.toml` (departments, agents, write scopes, skills,
-budgets) and `.ai-org/config/policy.toml` (gates, risk rules, human roles, merge approval, providers and routing,
-budgets, sandbox, GitHub, notifications, watchdog).
+Each project keeps its config in its own repo:
 
-## Known limits
-- The OS sandbox needs Linux + bubblewrap; elsewhere only the diff-based write enforcement applies.
+- `.ai-org/config/departments.toml`: departments, agents, write scopes, skills, budgets
+- `.ai-org/config/policy.toml`: gates, risk rules, human roles, merge approval, providers and routing, budgets,
+  sandbox, GitHub, notifications, watchdog
+
+| Want… | Set |
+|---|---|
+| Cheaper runs | lower model tiers in `[routing.tiers.*]`, `merge_approval = "auto"` |
+| Stricter runs | `review_level = "high"`, `merge_approval = "human"` |
+| Every merge waits for you | `[human] merge_approval = "human"` |
+
+## ❓ FAQ
+
+**Do I need an API key?** No. By default agents run through your logged-in Claude Code. Other providers are optional.
+
+**Is it expensive?** Every task is built once and then checked by several gates, so it uses more calls than a
+single agent. In return, you get work that was tested and reviewed. Use cheaper model tiers, optional budgets and
+`orch forecast` to keep it in check. On a Claude subscription, cost figures show usage, not billing.
+
+**Does it work on macOS / Windows?** It runs anywhere Python 3.11, git and Claude Code run. The OS sandbox
+(bubblewrap) is Linux-only; elsewhere, write limits are enforced on the git diff.
+
+**Can I stop it if it goes off the rails?** Yes: `orch pause`, `orch stop T`, or `/stop` on the PR. A watchdog also
+pauses the org on spend spikes and flags slow runs and rework loops.
+
+**What if my machine restarts mid-build?** Run the same command again. State is saved and it resumes.
+
+## 📚 Docs
+
+- [User guide](docs/USER_GUIDE.md): solo developer and team workflows
+- [Architecture](docs/ARCHITECTURE.md): how the engine fits together
+- [Providers](docs/PROVIDERS.md): other models and agent CLIs
+- [Skills](docs/SKILLS.md): adding and assigning skills
+- [User stories with status](docs/USER_STORIES.md)
+- [Competitive analysis](docs/COMPETITIVE_ANALYSIS.md)
+
+## ⚠️ Known limits
+
+We'd rather tell you than have you find out:
+
+- The OS sandbox needs Linux + bubblewrap; elsewhere only diff-based write enforcement applies.
 - Providers other than Claude Code are tested against fakes, not yet against live endpoints.
 - Branch protection on private repos needs a paid GitHub plan; CI runs only if GitHub Actions can run for the repo.
-- The dashboard acts as the Project Owner (per-person dashboard logins are not built yet; roles apply in CLI/GitHub).
-- Cost figures are provider list-price estimates; on a subscription they measure usage, not billing.
+- The dashboard acts as the Project Owner (per-person dashboard logins aren't built yet; roles apply in CLI and GitHub).
+- Cost figures are list-price estimates; on a subscription they measure usage, not billing.
 
-## License notes
+## 🤝 Contributing
+
+Issues and PRs are welcome. Built something with Headless Inc.? Open an issue and show it off.
+
+If you like the idea, a ⭐ helps other people find it.
+
+[![Star History Chart](https://api.star-history.com/svg?repos=n16htb0t/headless-inc&type=Date)](https://star-history.com/#n16htb0t/headless-inc&Date)
+
+## 📜 License
+
+[MIT](LICENSE).
+
 Bundled third-party skills keep their licenses (MIT: obra/superpowers, DietrichGebert/ponytail; Apache-2.0:
 pbakaus/impeccable). See `orchestrator/config/skills/THIRD_PARTY_NOTICES.md`.
