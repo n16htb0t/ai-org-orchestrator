@@ -14,8 +14,8 @@
 ![Skills](https://img.shields.io/badge/skills-10%20built--in%20%2B%20your%20own-orange)
 ![Stars](https://img.shields.io/github/stars/n16htb0t/headless-inc?style=social)
 
-[Quickstart](#-quickstart) · [Example](#-what-a-planmd-looks-like) · [How it works](#-how-it-works) ·
-[Why this one](#-why-headless-inc) · [Features](#-what-you-get) · [Skills](#-skills-built-in-and-your-own) · [Commands](#-commands) · [FAQ](#-faq)
+[What happens](#-what-actually-happens-when-you-run-it) · [Quickstart](#-quickstart) · [Why this one](#-why-headless-inc) ·
+[Features](#-what-you-get) · [Skills](#-skills-built-in-and-your-own) · [Questions](#-questions-people-ask)
 
 </div>
 
@@ -26,19 +26,64 @@
 
 ---
 
-Most AI coding tools give you **one agent** and hope for the best. **Headless Inc.** gives you an **organization**:
-product managers write the spec, architects plan milestones, backend and frontend teams build in parallel, and
-QA, independent reviewers and security gate every change. Nothing counts as done until it is verified.
+## 🤔 What is this, in 30 seconds?
 
-You are the **Project Owner**, the top authority over the whole org. Approve, reject, redirect, pause or
-override anything, from a dashboard, the CLI, GitHub comments or right inside Claude Code.
+- **You write** a `PLAN.md`: what you want built, in plain words.
+- **It hires** a full AI software company for that plan: product, architecture, backend, frontend, QA, security,
+  DevOps and more, each agent with a name and a job.
+- **They build it** in parallel, check each other's work and open real pull requests on a real GitHub repo (with `--github`).
+- **You decide.** Nothing important ships without your OK, and you can stop, redirect or overrule anyone.
 
-```text
-PLAN.md ──► spec ──► org design ──► milestones ──► parallel build ──► gates ──► merge ──► your sign-off ──► release
-```
+Most AI coding tools give you **one agent** and hope for the best. Headless Inc. gives you an **organization**,
+with the rules a real one has: agents can only touch their own team's code, the reviewer can't edit what they
+review, nobody approves their own work, and nothing counts as done until it is verified.
 
 > **No API key needed.** Agents run as headless Claude Code sessions (that's the "Headless").
 > **No dependencies.** Pure Python standard library.
+
+## 🎬 What actually happens when you run it
+
+Say your plan is *"a team task tracker with an API, a web UI, logins and a weekly digest email"*:
+
+1. **The Chief Product Officer reads your plan** and writes a proper spec with numbered requirements.
+   You approve the vision (or pass `--yes` to skip ahead).
+2. **The Org Designer staffs the company** for *this* project: which departments, which specialists, which skills.
+3. **The Project Manager breaks it into milestones and tasks**, each with an owner, dependencies, acceptance criteria
+   and the files it will touch.
+4. **Teams build in parallel.** *Rosa · Backend Architect* writes the API on its own branch while the frontend team
+   builds the UI on theirs. Tasks that touch the same files never run at the same time.
+5. **Every change goes through gates:** tests, QA, an independent reviewer, security for risky work. Rejected work
+   goes back to its owner with the feedback, not into your lap.
+6. **Questions reach you only when they're really yours.** A department lead answers the technical ones first. You get
+   the owner decisions, with context, 2–4 options and a recommendation.
+7. **You sign off the milestone.** Then approve the release: it merges to `main`, tags and publishes a GitHub Release.
+
+All the while, the dashboard shows who is working on what, live transcripts, costs, and an inbox of everything
+waiting on you.
+
+## 📄 What a PLAN.md looks like
+
+Plain markdown: what you want, the rules, and the milestones. This one ships with the repo as a benchmark
+(`orchestrator/evals/suites/wordfreq/PLAN.md`):
+
+```markdown
+# WordFreq — Plan
+
+A tiny command-line tool and library that reports the most frequent words in text.
+
+## Requirements
+- Python 3.11+, standard library only. Package at `app/wordfreq/` with a CLI
+  `python -m wordfreq [--top N] [--ignore-case] [--stopwords FILE] [FILE ...]` (stdin when no FILE).
+- `top_words(counts, n)`: highest count first, ties alphabetical.
+- CLI prints one `word<TAB>count` per line; exit code 2 with a clear message on a missing file.
+- Tests with pytest under `app/wordfreq/tests/`.
+
+## Milestones
+1. M1 Core library + CLI + tests.
+```
+
+From that, the org writes an official spec with numbered requirements, plans tasks with owners, dependencies and
+acceptance criteria, builds them, gates them, and asks you to sign off the milestone.
 
 ## ⚡ Quickstart
 
@@ -73,30 +118,6 @@ cd ../MyProject && claude            # approve the "orch" MCP server, then type 
 Then just talk to it: *"what's waiting on me?"*, *"approve the backend task"*, *"tell the frontend team to use
 Tailwind"*, *"pause everything"*. 19 MCP tools cover status, tasks, inbox, approvals, answers, notes, directives,
 pause/resume, stop/retry, unblock, override, adding tasks, scouting and memory.
-
-## 📄 What a PLAN.md looks like
-
-Plain markdown: what you want, the rules, and the milestones. This one ships with the repo as a benchmark
-(`orchestrator/evals/suites/wordfreq/PLAN.md`):
-
-```markdown
-# WordFreq — Plan
-
-A tiny command-line tool and library that reports the most frequent words in text.
-
-## Requirements
-- Python 3.11+, standard library only. Package at `app/wordfreq/` with a CLI
-  `python -m wordfreq [--top N] [--ignore-case] [--stopwords FILE] [FILE ...]` (stdin when no FILE).
-- `top_words(counts, n)`: highest count first, ties alphabetical.
-- CLI prints one `word<TAB>count` per line; exit code 2 with a clear message on a missing file.
-- Tests with pytest under `app/wordfreq/tests/`.
-
-## Milestones
-1. M1 Core library + CLI + tests.
-```
-
-From that, the org writes an official spec with numbered requirements, plans tasks with owners, dependencies and
-acceptance criteria, builds them, gates them, and asks you to sign off the milestone.
 
 ## 🧭 How it works
 
@@ -145,23 +166,6 @@ There are great tools in this space. Here's where this one sits:
 | A fleet runner (parallel agents on worktrees) | many agents, PRs, a review lane | a full SDLC: spec → traceability matrix → risk-tiered gates → defect lifecycle → release |
 
 Full write-up, including where others are ahead: [Competitive analysis](docs/COMPETITIVE_ANALYSIS.md).
-
-## 👑 Your job as Project Owner
-
-You don't babysit agents. You make the calls only you can make:
-
-1. **Check the inbox.** Everything waiting on you sits in one place ("Needs you"): the vision, risky merges,
-   milestone sign-offs, releases, budget calls, and questions from agents.
-2. **Only real decisions reach you.** Before an agent's question gets to you, its department lead screens it.
-   Technical questions are answered by the lead; you get owner decisions only, with context, 2–4 options and a
-   recommendation.
-3. **Steer.** Add a note to one task, or a directive the whole org follows ("no new dependencies").
-4. **Say no.** Request changes and your note goes back to the team as feedback. Pause, stop, retry, cancel,
-   override a gate or revert a merged task at any time.
-5. **Ship.** Approve the release and it merges to `main`, tags and publishes a GitHub Release.
-
-Working as a team? Add humans with roles (owner, maintainer, reviewer, observer) and steer from GitHub with
-`/approve`, `/changes`, `/hold`, `/stop`, `/retry`, `/answer`, `/note` comments.
 
 ## ✨ What you get
 
@@ -221,7 +225,32 @@ Give skills to the **whole org** (`[skills] global`), a **department**, or **one
 the task needs it, so an unused skill costs a single line. After discovery, the Org Designer can also suggest skills
 for your project; installing them is your call. More: [Skills guide](docs/SKILLS.md).
 
-## 🛠 Commands
+## ❓ Questions people ask
+
+**Do I need an API key?** No. By default agents run through your logged-in Claude Code. Other providers are optional.
+
+**Is it expensive?** Every task is built once and then checked by several gates, so it uses more calls than a
+single agent. In return, you get work that was tested and reviewed. Use cheaper model tiers, optional budgets and
+`orch forecast` to keep it in check. On a Claude subscription, cost figures show usage, not billing.
+
+**Does it work on macOS / Windows?** It runs anywhere Python 3.11, git and Claude Code run. The OS sandbox
+(bubblewrap) is Linux-only; elsewhere, write limits are enforced on the git diff.
+
+**Can I stop it if it goes off the rails?** Yes: `orch pause`, `orch stop T`, or `/stop` on the PR. A watchdog also
+pauses the org on spend spikes and flags slow runs and rework loops.
+
+**What if my machine restarts mid-build?** Run the same command again. State is saved and it resumes.
+
+**Can my team use it?** Yes. Add humans with roles (owner, maintainer, reviewer, observer) and steer from GitHub with
+`/approve`, `/changes`, `/hold`, `/stop`, `/retry`, `/answer`, `/note` comments.
+
+**What can I build with it?** Anything you can describe in a plan and that runs from a git repo: APIs, web apps, CLIs,
+libraries. Each build creates a fresh repo that the org owns from day one.
+
+## 📖 Reference
+
+<details>
+<summary><b>All commands</b></summary>
 
 All commands take `orch -C <project> …`.
 
@@ -239,7 +268,10 @@ All commands take `orch -C <project> …`.
 
 Global options: `-C <project>` (or `$ORCH_REPO`), `--as <human>` (or `$ORCH_AS`) to act as another configured human.
 
-## ⚙️ Configuration
+</details>
+
+<details>
+<summary><b>Configuration</b></summary>
 
 Each project keeps its config in its own repo:
 
@@ -253,21 +285,7 @@ Each project keeps its config in its own repo:
 | Stricter runs | `review_level = "high"`, `merge_approval = "human"` |
 | Every merge waits for you | `[human] merge_approval = "human"` |
 
-## ❓ FAQ
-
-**Do I need an API key?** No. By default agents run through your logged-in Claude Code. Other providers are optional.
-
-**Is it expensive?** Every task is built once and then checked by several gates, so it uses more calls than a
-single agent. In return, you get work that was tested and reviewed. Use cheaper model tiers, optional budgets and
-`orch forecast` to keep it in check. On a Claude subscription, cost figures show usage, not billing.
-
-**Does it work on macOS / Windows?** It runs anywhere Python 3.11, git and Claude Code run. The OS sandbox
-(bubblewrap) is Linux-only; elsewhere, write limits are enforced on the git diff.
-
-**Can I stop it if it goes off the rails?** Yes: `orch pause`, `orch stop T`, or `/stop` on the PR. A watchdog also
-pauses the org on spend spikes and flags slow runs and rework loops.
-
-**What if my machine restarts mid-build?** Run the same command again. State is saved and it resumes.
+</details>
 
 ## 📚 Docs
 
